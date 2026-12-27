@@ -235,8 +235,39 @@ private fun SwechhaNoteApp(
         }
     }
 
+    val startupPermissionsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { perms ->
+        if (perms[Manifest.permission.READ_SMS] == true) {
+            viewModel.haptics.success()
+            viewModel.scanSmsExpenses(silent = false)
+        }
+    }
+
+    fun requestSmsPermissionsNow() {
+        startupPermissionsLauncher.launch(
+            arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS)
+        )
+    }
+
     LaunchedEffect(Unit) {
-        requestNotifPermissionIfNeeded()
+        val needed = mutableListOf<String>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !NotificationChannels.hasNotificationPermission(context)
+        ) {
+            needed.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.READ_SMS)
+        }
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECEIVE_SMS) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.RECEIVE_SMS)
+        }
+        if (needed.isNotEmpty()) {
+            startupPermissionsLauncher.launch(needed.toTypedArray())
+        } else {
+            viewModel.scanSmsExpenses(silent = true)
+        }
     }
 
     fun openVoiceScreen() {
@@ -328,7 +359,8 @@ private fun SwechhaNoteApp(
                                             expenses = expenses,
                                             cloudUser = cloudUser,
                                             userName = settings.deviceNickname,
-                                            onImportPastedSms = { viewModel.importPastedOrSharedSms(it) },
+                                            onRequestSmsPermission = { requestSmsPermissionsNow() },
+                                            onScanSmsNow = { viewModel.scanSmsExpenses(silent = false) },
                                             onAddManualExpense = viewModel::addManualExpense,
                                             onDeleteExpense = viewModel::deleteExpense,
                                             onOpenSettings = {

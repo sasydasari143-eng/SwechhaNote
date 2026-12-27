@@ -1,5 +1,8 @@
 package com.swechhanote.app.ui.screens
 
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,12 +28,15 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CloudDone
-import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -46,7 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swechhanote.app.ai.GeminiNoteAnalyzer
 import com.swechhanote.app.expense.ExpenseTransaction
+import com.swechhanote.app.expense.SmsExpenseParser
 import com.swechhanote.app.model.CloudUserState
 import com.swechhanote.app.ui.theme.LocalSwechhaPalette
 import java.text.SimpleDateFormat
@@ -66,17 +73,18 @@ fun ExpensesTabScreen(
     expenses: List<ExpenseTransaction>,
     cloudUser: CloudUserState,
     userName: String,
-    onImportPastedSms: (String) -> Unit,
+    onRequestSmsPermission: () -> Unit,
+    onScanSmsNow: () -> Unit,
     onAddManualExpense: (merchant: String, amount: Double, isDebit: Boolean, cat: String, emoji: String, mode: String, note: String) -> Unit,
     onDeleteExpense: (String) -> Unit,
     onOpenSettings: () -> Unit
 ) {
+    val context = LocalContext.current
     val palette = LocalSwechhaPalette.current
-    val clipboard = LocalClipboardManager.current
+    val hasSmsPerm = SmsExpenseParser.hasSmsPermission(context)
 
     var filterIdx by remember { mutableIntStateOf(0) } // 0=Today, 1=ThisMonth, 2=Debits, 3=Credits
     var showAddDialog by remember { mutableStateOf(false) }
-    var showPasteSmsDialog by remember { mutableStateOf(false) }
 
     val startOfToday = remember {
         Calendar.getInstance().apply {
@@ -127,29 +135,50 @@ fun ExpensesTabScreen(
                 )
                 Text(
                     text = buildString {
-                        append("🔒 100% Play Protect సేఫ్ • Share/Paste SMS")
+                        append(if (hasSmsPerm) "📩 SMS ఆటో-రీడ్ ఆన్ ✓" else "📩 SMS పర్మిషన్ అవసరం")
                         if (cloudUser.isSignedIn) append(" • ☁️ సింక్")
                     },
-                    color = Color(0xFF10B981),
+                    color = if (hasSmsPerm) Color(0xFF10B981) else Color(0xFFF59E0B),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold
                 )
             }
-            Surface(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clickable(onClick = onOpenSettings),
-                shape = RoundedCornerShape(13.dp),
-                color = palette.surface,
-                border = BorderStroke(1.dp, palette.surfaceBorder)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.Settings,
-                        contentDescription = "సెట్టింగ్స్",
-                        tint = palette.textPrimary,
-                        modifier = Modifier.size(20.dp)
-                    )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clickable {
+                            if (hasSmsPerm) onScanSmsNow() else onRequestSmsPermission()
+                        },
+                    shape = RoundedCornerShape(13.dp),
+                    color = Color(0x1A10B981),
+                    border = BorderStroke(1.dp, Color(0xFF10B981))
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "SMS స్కాన్",
+                            tint = Color(0xFF10B981),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                Surface(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clickable(onClick = onOpenSettings),
+                    shape = RoundedCornerShape(13.dp),
+                    color = palette.surface,
+                    border = BorderStroke(1.dp, palette.surfaceBorder)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Settings,
+                            contentDescription = "సెట్టింగ్స్",
+                            tint = palette.textPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
         }
@@ -176,7 +205,7 @@ fun ExpensesTabScreen(
                         text = if (todayDebits.isNotEmpty()) {
                             "📢 ఈరోజు మీరు మొత్తం ₹${GeminiNoteAnalyzer.formatAmount(todaySpent)} ఖర్చు చేశారు (${todayDebits.size} పేమెంట్లు)"
                         } else {
-                            "📢 ఈరోజు ఇంకా ఖర్చులు లేవు — SMS పేస్ట్/షేర్ చేయండి లేదా ➕ యాడ్ నొక్కండి!"
+                            "📢 ఈరోజు ఇంకా ఖర్చులు నమోదు కాలేదు — 🔄 నొక్కి SMS స్కాన్ చేయండి!"
                         },
                         color = Color(0xFFFED7AA),
                         fontSize = 11.5.sp,
@@ -236,35 +265,55 @@ fun ExpensesTabScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // Play-Protect-Safe 1-Tap Bank SMS Paste / Share Card
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .clickable { showPasteSmsDialog = true },
-            shape = RoundedCornerShape(16.dp),
-            color = Color(0x1A6366F1),
-            border = BorderStroke(1.dp, Color(0xFF6366F1))
-        ) {
-            Row(
-                modifier = Modifier.padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically
+        // SMS Permission & Official Android "Allow Restricted Settings" Guide Card (only when not yet granted)
+        if (!hasSmsPerm) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                shape = RoundedCornerShape(18.dp),
+                color = Color(0x1A6366F1),
+                border = BorderStroke(1.dp, Color(0xFF6366F1))
             ) {
-                Icon(Icons.Rounded.ContentPaste, contentDescription = null, tint = Color(0xFF6366F1), modifier = Modifier.size(23.dp))
-                Spacer(modifier = Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Sms, contentDescription = null, tint = Color(0xFF6366F1), modifier = Modifier.size(22.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "📩 SMS ఆటో-రీడ్ పర్మిషన్ అలో చేయండి",
+                            color = palette.textPrimary,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Button(
+                            onClick = onRequestSmsPermission,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF6366F1))
+                        ) {
+                            Text("📩 SMS అలో చేయి", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                    data = Uri.fromParts("package", context.packageName, null)
+                                }
+                                context.startActivity(intent)
+                            },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text("🔓 App Info ఓపెన్", fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold)
+                        }
+                    }
                     Text(
-                        text = "📋 బ్యాంక్ / UPI SMS పేస్ట్ ➔ ఆటో-యాడ్",
-                        color = palette.textPrimary,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                    Text(
-                        text = "📲 లేదా Messages లో SMS ని Share ➔ స్వేచ్ఛ నోట్ నొక్కినా ఆటోమేటిక్‌గా సేవ్ అవుతుంది!",
+                        text = "💡 'Restricted setting' అని వస్తే: పై 'App Info ఓపెన్' నొక్కండి ➔ కుడి పైభాగంలో ⋮ (3 చుక్కలు) ➔ 'Allow restricted settings' నొక్కండి ➔ Permissions ➔ SMS ➔ Allow!",
                         color = palette.textSecondary,
-                        fontSize = 11.sp
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp
                     )
                 }
             }
@@ -318,7 +367,7 @@ fun ExpensesTabScreen(
                     Text("💳", fontSize = 40.sp)
                     Spacer(modifier = Modifier.height(8.dp))
                     Text("ఈ ఫిల్టర్‌లో పేమెంట్లు ఏవీ లేవు", color = palette.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                    Text("బ్యాంక్ SMS పేస్ట్ చేయండి లేదా ➕ యాడ్ నొక్కి ఖర్చు నమోదు చేయండి.", color = palette.textSecondary, fontSize = 12.sp)
+                    Text("పైన ఉన్న 🔄 నొక్కి SMS స్కాన్ చేయండి లేదా ➕ యాడ్ నొక్కి నగదు ఖర్చు రాయండి.", color = palette.textSecondary, fontSize = 12.sp)
                 }
             }
         } else {
@@ -334,18 +383,6 @@ fun ExpensesTabScreen(
         }
     }
 
-    if (showPasteSmsDialog) {
-        val clipText = clipboard.getText()?.text.orEmpty()
-        PasteSmsDialog(
-            initialText = clipText,
-            onDismiss = { showPasteSmsDialog = false },
-            onImport = { text ->
-                onImportPastedSms(text)
-                showPasteSmsDialog = false
-            }
-        )
-    }
-
     if (showAddDialog) {
         AddManualExpenseDialog(
             onDismiss = { showAddDialog = false },
@@ -355,48 +392,6 @@ fun ExpensesTabScreen(
             }
         )
     }
-}
-
-@Composable
-private fun PasteSmsDialog(
-    initialText: String,
-    onDismiss: () -> Unit,
-    onImport: (String) -> Unit
-) {
-    var smsText by remember { mutableStateOf(initialText) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("📋 బ్యాంక్ / UPI SMS పేస్ట్ చేయండి", fontWeight = FontWeight.ExtraBold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "మీ ఫోన్ Messages లో వచ్చిన ఒకటి లేదా అంతకంటే ఎక్కువ బ్యాంక్/UPI SMS లను ఇక్కడ పేస్ట్ చేయండి — మొత్తం (₹) & ఎవరికి పే చేశారో ఆటోమేటిక్‌గా లెక్కలోకి యాడ్ అవుతుంది!",
-                    fontSize = 12.5.sp,
-                    lineHeight = 18.sp
-                )
-                OutlinedTextField(
-                    value = smsText,
-                    onValueChange = { smsText = it },
-                    placeholder = { Text("ఉదా: Rs.500 debited via UPI to HP PETROL BUNK...") },
-                    minLines = 4,
-                    maxLines = 8,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { if (smsText.isNotBlank()) onImport(smsText) },
-                enabled = smsText.isNotBlank()
-            ) {
-                Text("✨ ఆటో-యాడ్ చేయి", fontWeight = FontWeight.ExtraBold)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("రద్దు") }
-        }
-    )
 }
 
 @Composable
@@ -439,7 +434,7 @@ private fun ExpenseRowCard(tx: ExpenseTransaction, onDelete: () -> Unit) {
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = if (tx.fromSms) "📩 SMS" else "✍️ ఖాతా",
+                        text = if (tx.fromSms) "📩 SMS ఆటో" else "✍️ ఖాతా",
                         color = if (tx.fromSms) Color(0xFF0284C7) else Color(0xFFD97706),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold

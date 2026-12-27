@@ -293,6 +293,32 @@ class SwechhaViewModel(application: Application) : AndroidViewModel(application)
     }
 
     // ================= TAB 3: SMS AUTO-EXPENSES & KHATA (CLOUD SYNCED) =================
+    fun scanSmsExpenses(silent: Boolean = false) {
+        if (!SmsExpenseParser.hasSmsPermission(appContext)) return
+        if (!silent) haptics.lightTap()
+        viewModelScope.launch {
+            val scanned = withContext(Dispatchers.IO) {
+                SmsExpenseParser.scanRecentBankSms(
+                    context = appContext,
+                    daysBack = 30,
+                    userName = currentUserName(),
+                    deviceId = cloudSync.deviceId
+                )
+            }
+            val added = expenseRepo.mergeBatch(scanned)
+            if (cloudSync.userState.value.isSignedIn) {
+                added.forEach { cloudSync.uploadExpense(it) }
+            }
+            if (!silent || added.isNotEmpty()) {
+                haptics.success()
+                _toastMessage.value = if (added.isNotEmpty()) {
+                    "📩 ${added.size} కొత్త బ్యాంక్/UPI పేమెంట్లు SMS నుండి యాడ్ అయ్యాయి!"
+                } else {
+                    "📩 SMS స్కాన్ పూర్తయింది (${scanned.size} బ్యాంక్ పేమెంట్లు)"
+                }
+            }
+        }
+    }
     fun importPastedOrSharedSms(rawText: String): Boolean {
         val parsed = SmsExpenseParser.parsePastedOrSharedText(
             rawText = rawText,

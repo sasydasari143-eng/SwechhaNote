@@ -26,7 +26,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -71,12 +74,21 @@ fun VoiceRecordingScreen(
     onSwitchAudioMode: (Boolean) -> Unit,
     onLanguageChange: (String) -> Unit,
     onTranscriptEdit: (String) -> Unit,
+    onReleaseMicForGboard: () -> Unit,
     onOpenGoogleVoiceDialog: () -> Unit,
     onStopAndAnalyze: () -> Unit,
     onClose: () -> Unit
 ) {
     var elapsedSeconds by remember { mutableIntStateOf(0) }
     var wavePhase by remember { mutableStateOf(0f) }
+    // Local synchronous state avoids Compose StateFlow async lag that breaks Gboard Voice Typing & Telugu IME
+    var localTranscript by remember { mutableStateOf(transcript) }
+
+    LaunchedEffect(transcript) {
+        if (transcript != localTranscript) {
+            localTranscript = transcript
+        }
+    }
 
     LaunchedEffect(isListening) {
         while (isListening) {
@@ -113,6 +125,7 @@ fun VoiceRecordingScreen(
             .background(bgBrush)
             .statusBarsPadding()
             .navigationBarsPadding()
+            .imePadding()
     ) {
         // Header
         Row(
@@ -301,34 +314,47 @@ fun VoiceRecordingScreen(
                     fontWeight = FontWeight.ExtraBold
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    if (transcript.isEmpty()) {
+                OutlinedTextField(
+                    value = localTranscript,
+                    onValueChange = { updated ->
+                        localTranscript = updated
+                        onTranscriptEdit(updated)
+                    },
+                    placeholder = {
                         Text(
                             text = if (isAudioMode) {
-                                "మీరు స్వేచ్ఛగా ఎంతసేపైనా మాట్లాడండి... మధ్యలో అసలు ఆగదు! పూర్తి అయ్యాక కింద ‘ఆపు & AI నోట్’ నొక్కండి."
+                                "మీరు స్వేచ్ఛగా ఎంతసేపైనా మాట్లాడండి... పూర్తి అయ్యాక కింద ‘ఆపు & AI నోట్’ నొక్కండి."
                             } else {
-                                "మీరు మాట్లాడే మాటలు ఇక్కడ కనిపిస్తాయి...\nఉదా: \"ఈరోజు పాలు 60, కూరగాయలు 240, పెట్రోల్ 500 ఖర్చయింది. సాయంత్రం రవికి కాల్ చేయాలి\""
+                                "మీరు మాట్లాడే మాటలు ఇక్కడ కనిపిస్తాయి... లేదా ఇక్కడ నొక్కి Gboard మైక్‌తో తెలుగు/English లో మాట్లాడండి!"
                             },
-                            color = Color(0xFFCBD5E1).copy(alpha = 0.72f),
-                            fontSize = 14.sp,
-                            lineHeight = 22.sp
+                            color = Color(0xFFCBD5E1).copy(alpha = 0.75f),
+                            fontSize = 13.5.sp
                         )
-                    }
-                    BasicTextField(
-                        value = transcript,
-                        onValueChange = onTranscriptEdit,
-                        textStyle = TextStyle(
-                            color = Color.White,
-                            fontSize = 15.sp,
-                            lineHeight = 24.sp,
-                            fontWeight = FontWeight.Medium
-                        ),
-                        cursorBrush = SolidColor(Color(0xFF67E8F9)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(132.dp)
-                    )
-                }
+                    },
+                    textStyle = TextStyle(
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        lineHeight = 23.sp,
+                        fontWeight = FontWeight.Medium
+                    ),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        cursorColor = Color(0xFF67E8F9),
+                        focusedBorderColor = Color(0xFF67E8F9),
+                        unfocusedBorderColor = Color.White.copy(alpha = 0.25f)
+                    ),
+                    minLines = 4,
+                    maxLines = 8,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { focusState ->
+                            if (focusState.isFocused && isListening) {
+                                // Hand over the Android mic immediately so Gboard Voice Typing works without conflict!
+                                onReleaseMicForGboard()
+                            }
+                        }
+                )
             }
 
             if (!isAudioMode) {

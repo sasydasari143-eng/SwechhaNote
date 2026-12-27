@@ -134,8 +134,8 @@ class VoiceRecorderManager(private val context: Context) {
         _isListening.value = false
         _rmsLevel.value = 0f
 
-        // Stop SpeechRecognizer safely
-        mainHandler.post {
+        // Release SpeechRecognizer synchronously on main thread so Gboard mic gets immediate access!
+        val releaseSpeech = {
             try {
                 speechRecognizer?.stopListening()
                 speechRecognizer?.cancel()
@@ -144,6 +144,11 @@ class VoiceRecorderManager(private val context: Context) {
             }
             speechRecognizer = null
             muteSystemBeeps(false)
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            releaseSpeech()
+        } else {
+            mainHandler.post { releaseSpeech() }
         }
 
         // Stop MediaRecorder safely

@@ -440,6 +440,10 @@ private fun SwechhaNoteApp(
                                     viewModel.voiceRecorder.startContinuousRecording(lang, nonStopAudioMode = isAudioMode)
                                 },
                                 onTranscriptEdit = { viewModel.voiceRecorder.setManualTranscript(it) },
+                                onReleaseMicForGboard = {
+                                    viewModel.voiceRecorder.stopListening()
+                                    viewModel.showToast("⌨️ Gboard మైక్ సిద్ధంగా ఉంది — ఇప్పుడు మాట్లాడండి!")
+                                },
                                 onOpenGoogleVoiceDialog = {
                                     viewModel.haptics.micStart()
                                     viewModel.voiceRecorder.stopListening()
@@ -507,7 +511,9 @@ private fun SwechhaNoteApp(
                                         viewModel.haptics.lightTap()
                                         currentRoute = SwechhaRoute.MainTabs
                                     },
-                                    onTogglePoint = { ptId -> viewModel.togglePointDone(note, ptId) },
+                                    onUpdateBriefAndTitle = { newT, newB -> viewModel.updateNoteBriefAndTitle(note, newT, newB) },
+                                onAddManualPoint = { ptTxt, tag -> viewModel.addManualPointToNote(note, ptTxt, tag) },
+                                onTogglePoint = { ptId -> viewModel.togglePointDone(note, ptId) },
                                     onChangeCardColor = { c -> viewModel.changeNoteColor(note, c) },
                                     onSetReminder = { millis, repeatMin ->
                                         if (millis != null) requestNotifPermissionIfNeeded()

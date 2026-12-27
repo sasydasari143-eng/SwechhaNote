@@ -13,4 +13,4 @@ firebase-debug.*.log
 *.keystore
 *.jks
 *.hprof
-
+.kotlin/

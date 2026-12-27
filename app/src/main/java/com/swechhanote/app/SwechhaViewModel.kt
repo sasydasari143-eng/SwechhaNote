@@ -631,6 +631,27 @@ class SwechhaViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun updateNoteBriefAndTitle(note: SmartNote, newTitle: String, newBrief: String) {
+        haptics.success()
+        saveAndSyncUpdatedNote(
+            note.copy(
+                title = newTitle.trim().ifBlank { note.title },
+                briefDescription = newBrief.trim()
+            )
+        )
+        _toastMessage.value = "✅ సారాంశం అప్‌డేట్ & క్లౌడ్ సింక్ అయింది!"
+    }
+
+    fun addManualPointToNote(note: SmartNote, pointText: String, tag: String = "పాయింట్") {
+        val clean = pointText.trim()
+        if (clean.isBlank()) return
+        haptics.success()
+        val palette = PointColor.entries
+        val nextColor = palette[note.points.size % palette.size]
+        val newPt = NotePoint(text = clean, tag = tag.ifBlank { "పాయింట్" }, color = nextColor)
+        saveAndSyncUpdatedNote(note.copy(points = note.points + newPt))
+        _toastMessage.value = "✅ కొత్త పాయింట్ జతచేయబడింది!"
+    }
     fun togglePointDone(note: SmartNote, pointId: String) {
         haptics.lightTap()
         val updatedPoints = note.points.map { if (it.id == pointId) it.copy(isDone = !it.isDone) else it }

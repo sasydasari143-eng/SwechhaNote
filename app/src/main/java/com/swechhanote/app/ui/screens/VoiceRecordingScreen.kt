@@ -30,10 +30,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -63,17 +61,18 @@ import kotlin.math.sin
 @Composable
 fun VoiceRecordingScreen(
     isListening: Boolean,
+    isAudioMode: Boolean,
     transcript: String,
     rmsLevel: Float,
     errorMessage: String?,
     isAnalyzing: Boolean,
     hasGeminiApiKey: Boolean,
     voiceLanguage: String,
+    onSwitchAudioMode: (Boolean) -> Unit,
     onLanguageChange: (String) -> Unit,
     onTranscriptEdit: (String) -> Unit,
-    onToggleListening: () -> Unit,
     onOpenGoogleVoiceDialog: () -> Unit,
-    onAnalyzeAndSave: () -> Unit,
+    onStopAndAnalyze: () -> Unit,
     onClose: () -> Unit
 ) {
     var elapsedSeconds by remember { mutableIntStateOf(0) }
@@ -96,9 +95,9 @@ fun VoiceRecordingScreen(
     val pulseTransition = rememberInfiniteTransition(label = "micPulse")
     val pulseScale by pulseTransition.animateFloat(
         initialValue = 1f,
-        targetValue = if (isListening) 1.14f else 1f,
+        targetValue = if (isListening) 1.15f else 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(750, easing = FastOutSlowInEasing),
+            animation = tween(700, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "pulseScale"
@@ -115,6 +114,7 @@ fun VoiceRecordingScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
+        // Header
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -144,15 +144,12 @@ fun VoiceRecordingScreen(
                 )
             }
 
+            // Continuous Live Recording Badge (Never says Paused!)
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(999.dp))
-                    .background(if (isListening) Color(0x33EF4444) else Color(0x22FFFFFF))
-                    .border(
-                        1.dp,
-                        if (isListening) Color(0xFFEF4444) else Color(0x44FFFFFF),
-                        RoundedCornerShape(999.dp)
-                    )
+                    .background(Color(0x38EF4444))
+                    .border(1.dp, Color(0xFFEF4444), RoundedCornerShape(999.dp))
                     .padding(horizontal = 12.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -160,18 +157,19 @@ fun VoiceRecordingScreen(
                     modifier = Modifier
                         .size(8.dp)
                         .clip(CircleShape)
-                        .background(if (isListening) Color(0xFFEF4444) else Color(0xFF94A3B8))
+                        .background(Color(0xFFEF4444))
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = if (isListening) "రికార్డ్ అవుతోంది" else "పాజ్‌లో ఉంది",
-                    color = if (isListening) Color(0xFFFCA5A5) else Color(0xFFE2E8F0),
+                    text = if (isAnalyzing) "AI అనలైజ్..." else "వింటూనే ఉంది (ఆగదు)",
+                    color = Color(0xFFFCA5A5),
                     fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.ExtraBold
                 )
             }
         }
 
+        // Language + Mode Selector Row
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -179,17 +177,17 @@ fun VoiceRecordingScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                LangChip("తెలుగు", voiceLanguage == "te-IN") { onLanguageChange("te-IN") }
-                LangChip("English", voiceLanguage == "en-IN") { onLanguageChange("en-IN") }
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                ModeChip("తెలుగు", voiceLanguage == "te-IN") { onLanguageChange("te-IN") }
+                ModeChip("English", voiceLanguage == "en-IN") { onLanguageChange("en-IN") }
             }
 
-            Text(
-                text = if (hasGeminiApiKey) "✨ Google Gemini AI" else "⚡ లోకల్ AI",
-                color = Color(0xFF67E8F9),
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.Bold
-            )
+            if (hasGeminiApiKey) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ModeChip("🎙️ లైవ్", !isAudioMode) { onSwitchAudioMode(false) }
+                    ModeChip("🎧 ఆడియో", isAudioMode) { onSwitchAudioMode(true) }
+                }
+            }
         }
 
         Column(
@@ -199,8 +197,9 @@ fun VoiceRecordingScreen(
                 .padding(horizontal = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
+            // Animated Waveform
             Row(
                 modifier = Modifier.height(54.dp),
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -210,42 +209,34 @@ fun VoiceRecordingScreen(
                     val dynamicFactor = if (isListening) {
                         val wave = abs(sin((wavePhase + i * 0.65f).toDouble())).toFloat()
                         (0.25f + wave * 0.55f + rmsLevel * 0.35f).coerceIn(0.2f, 1f)
-                    } else {
-                        0.22f
-                    }
+                    } else 0.22f
                     Box(
                         modifier = Modifier
                             .width(6.dp)
                             .height((52 * dynamicFactor).dp)
                             .clip(RoundedCornerShape(999.dp))
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(Color(0xFF67E8F9), Color(0xFFA78BFA), Color(0xFFF472B6))
-                                )
-                            )
+                            .background(Brush.verticalGradient(listOf(Color(0xFF67E8F9), Color(0xFFA78BFA), Color(0xFFF472B6))))
                     )
                 }
             }
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.clickable(enabled = !isAnalyzing, onClick = onToggleListening)
-            ) {
+            // Big Pulsing Live Mic Orb (tapping it does NOT pause — stays listening until Stop!)
+            Box(contentAlignment = Alignment.Center) {
                 Box(
                     modifier = Modifier
                         .size(124.dp)
                         .scale(pulseScale)
                         .clip(CircleShape)
-                        .background(Color(0xFF8B5CF6).copy(alpha = 0.16f))
+                        .background(Color(0xFF8B5CF6).copy(alpha = 0.18f))
                 )
                 Box(
                     modifier = Modifier
                         .size(100.dp)
                         .scale(pulseScale * 0.96f)
                         .clip(CircleShape)
-                        .background(Color(0xFFEC4899).copy(alpha = 0.24f))
+                        .background(Color(0xFFEC4899).copy(alpha = 0.26f))
                 )
                 Box(
                     modifier = Modifier
@@ -255,38 +246,46 @@ fun VoiceRecordingScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = if (isListening) Icons.Rounded.Mic else Icons.Rounded.PlayArrow,
-                        contentDescription = "మైక్",
+                        imageVector = Icons.Rounded.Mic,
+                        contentDescription = "Recording",
                         tint = Color.White,
                         modifier = Modifier.size(38.dp)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             val mm = elapsedSeconds / 60
             val ss = elapsedSeconds % 60
             Text(
                 text = String.format("%02d:%02d", mm, ss),
                 color = Color(0xFFE0E7FF),
-                fontSize = 22.sp,
+                fontSize = 23.sp,
                 fontWeight = FontWeight.ExtraBold,
                 letterSpacing = 1.5.sp
             )
 
+            Text(
+                text = if (isAudioMode) {
+                    "🎧 నాన్‌స్టాప్ ఆడియో రికార్డింగ్ (జీరో బ్రేక్ • జీరో బీప్) — మీరు ఆపు నొక్కగానే Gemini AI రాస్తుంది"
+                } else {
+                    "🔇 సైలెంట్ కంటిన్యూస్ రికార్డింగ్ — మీరు కింద ‘ఆపు’ నొక్కేదాకా వింటూనే ఉంటుంది"
+                },
+                color = Color(0xFFBAE6FD),
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+
             if (errorMessage != null) {
                 Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = errorMessage,
-                    color = Color(0xFFFDE68A),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium
-                )
+                Text(text = errorMessage, color = Color(0xFFFDE68A), fontSize = 12.sp, fontWeight = FontWeight.Medium)
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
+            // Live Editable Transcript Box
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -296,7 +295,7 @@ fun VoiceRecordingScreen(
                     .padding(16.dp)
             ) {
                 Text(
-                    text = "✨ లైవ్ తెలుగు / ఇంగ్లీష్ ట్రాన్స్‌క్రిప్ట్ (ఎడిట్ కూడా చేయవచ్చు)",
+                    text = if (isAudioMode) "🎧 నాన్‌స్టాప్ ఆడియో మోడ్ (అదనపు గమనిక ఇక్కడ టైప్ చేయవచ్చు)" else "✨ లైవ్ ట్రాన్స్‌క్రిప్ట్ (ఆపు నొక్కాక కూడా ఎడిట్ చేయవచ్చు)",
                     color = Color(0xFF67E8F9),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.ExtraBold
@@ -305,7 +304,11 @@ fun VoiceRecordingScreen(
                 Box(modifier = Modifier.fillMaxWidth()) {
                     if (transcript.isEmpty()) {
                         Text(
-                            text = "మీరు మాట్లాడే మాటలు ఇక్కడ కనిపిస్తాయి...\nఉదా: \"ఈరోజు పాలు 60, కూరగాయలు 240, పెట్రోల్ 500 ఖర్చయింది. సాయంత్రం రవికి కాల్ చేయాలి\"",
+                            text = if (isAudioMode) {
+                                "మీరు స్వేచ్ఛగా ఎంతసేపైనా మాట్లాడండి... మధ్యలో అసలు ఆగదు! పూర్తి అయ్యాక కింద ‘ఆపు & AI నోట్’ నొక్కండి."
+                            } else {
+                                "మీరు మాట్లాడే మాటలు ఇక్కడ కనిపిస్తాయి...\nఉదా: \"ఈరోజు పాలు 60, కూరగాయలు 240, పెట్రోల్ 500 ఖర్చయింది. సాయంత్రం రవికి కాల్ చేయాలి\""
+                            },
                             color = Color(0xFFCBD5E1).copy(alpha = 0.72f),
                             fontSize = 14.sp,
                             lineHeight = 22.sp
@@ -323,51 +326,27 @@ fun VoiceRecordingScreen(
                         cursorBrush = SolidColor(Color(0xFF67E8F9)),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(128.dp)
+                            .height(132.dp)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            if (!isAudioMode) {
+                Spacer(modifier = Modifier.height(10.dp))
                 Surface(
                     modifier = Modifier
-                        .weight(1f)
-                        .clickable {
-                            onOpenGoogleVoiceDialog()
-                        },
-                    shape = RoundedCornerShape(12.dp),
-                    color = Color.White.copy(alpha = 0.08f),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
+                        .fillMaxWidth()
+                        .clickable(enabled = !isAnalyzing, onClick = onOpenGoogleVoiceDialog),
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color.White.copy(alpha = 0.1f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f))
                 ) {
                     Text(
-                        text = "🎙️ Google వాయిస్ మైక్ (100% కచ్చితం)",
+                        text = "🎙️ Google వాయిస్ పాప్-అప్ ద్వారా మాట్లాడండి (అదనపు ఆప్షన్)",
                         color = Color(0xFFE0E7FF),
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-                    )
-                }
-                Surface(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable {
-                            onTranscriptEdit("ఆఫీస్ ట్రిప్ కోసం ఫ్లైట్ టికెట్ 4500, హోటల్ 3200, ఫుడ్ 1300 రూపాయలు. శుక్రవారం ఉదయం 10 గంటలకు క్లయింట్ ప్రెజెంటేషన్ సిద్ధం చేయాలి.")
-                        },
-                    shape = RoundedCornerShape(12.dp),
-                    color = Color.White.copy(alpha = 0.08f),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
-                ) {
-                    Text(
-                        text = "🧪 డెమో 2: ఆఫీస్ ట్రిప్",
-                        color = Color(0xFFE0E7FF),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                     )
                 }
             }
@@ -375,81 +354,28 @@ fun VoiceRecordingScreen(
             Spacer(modifier = Modifier.height(16.dp))
         }
 
-        Row(
+        // SINGLE CLEAR STOP & AI ANALYZE BUTTON (NO PAUSE BUTTON!)
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = 20.dp, vertical = 16.dp)
+                .height(58.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(Brush.linearGradient(listOf(Color(0xFFEF4444), Color(0xFFEC4899), Color(0xFF6366F1))))
+                .clickable(enabled = !isAnalyzing && (isAudioMode || transcript.isNotBlank() || isListening), onClick = onStopAndAnalyze),
+            contentAlignment = Alignment.Center
         ) {
-            Surface(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(54.dp)
-                    .clickable(enabled = !isAnalyzing, onClick = onToggleListening),
-                shape = RoundedCornerShape(18.dp),
-                color = Color.White.copy(alpha = 0.12f),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f))
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Icon(
-                        imageVector = if (isListening) Icons.Rounded.Pause else Icons.Rounded.Mic,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = if (isListening) "పాజ్ చేయి" else "మళ్ళీ విను",
-                        color = Color.White,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
+            if (isAnalyzing) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(color = Color.White, strokeWidth = 2.5.dp, modifier = Modifier.size(20.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text("✨ AI నోట్ తయారు చేస్తోంది...", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
                 }
-            }
-
-            Box(
-                modifier = Modifier
-                    .weight(1.3f)
-                    .height(54.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(Brush.linearGradient(listOf(Color(0xFF22D3EE), Color(0xFF6366F1))))
-                    .clickable(enabled = !isAnalyzing && transcript.isNotBlank(), onClick = onAnalyzeAndSave),
-                contentAlignment = Alignment.Center
-            ) {
-                if (isAnalyzing) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(
-                            color = Color.White,
-                            strokeWidth = 2.5.dp,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = "AI అనలైజ్ చేస్తోంది...",
-                            color = Color.White,
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                    }
-                } else {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(19.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "ఆపు & AI అనలైజ్",
-                            color = Color.White,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                    }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Stop, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("⏹️ ఆపు & AI నోట్ తయారు చేయి", color = Color.White, fontSize = 15.5.sp, fontWeight = FontWeight.ExtraBold)
                 }
             }
         }
@@ -457,20 +383,15 @@ fun VoiceRecordingScreen(
 }
 
 @Composable
-private fun LangChip(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun ModeChip(label: String, selected: Boolean, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(999.dp))
             .background(if (selected) Color(0xFF6366F1) else Color.White.copy(alpha = 0.1f))
             .border(1.dp, if (selected) Color(0xFFA5B4FC) else Color.White.copy(alpha = 0.2f), RoundedCornerShape(999.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 5.dp)
+            .padding(horizontal = 11.dp, vertical = 5.dp)
     ) {
-        Text(
-            text = label,
-            color = Color.White,
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.Bold
-        )
+        Text(text = label, color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
     }
 }

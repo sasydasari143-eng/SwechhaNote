@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
@@ -77,7 +78,8 @@ fun HomeScreen(
     onOpenCloudLogin: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenNote: (SmartNote) -> Unit,
-    onStartVoice: () -> Unit
+    onStartVoice: () -> Unit,
+    onStartManualNote: () -> Unit
 ) {
     val palette = LocalSwechhaPalette.current
     val str = LocalAppStrings.current
@@ -328,52 +330,77 @@ fun HomeScreen(
             }
         }
 
-        // Floating Gradient AI Mic Dock
-        Box(
+        // Dual Floating Action Dock: Voice Mic Pill + Pen (Manual Note) Icon right beside it!
+        Row(
             modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 12.dp)
-                .shadow(
-                    elevation = 14.dp,
-                    shape = RoundedCornerShape(999.dp),
-                    ambientColor = palette.micGradient.first(),
-                    spotColor = palette.micGradient.last()
-                )
-                .clip(RoundedCornerShape(999.dp))
-                .background(Brush.linearGradient(palette.micGradient))
-                .clickable(onClick = onStartVoice)
-                .padding(start = 9.dp, end = 20.dp, top = 7.dp, bottom = 7.dp)
+                .align(Alignment.BottomEnd)
+                .padding(end = 16.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.22f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Mic,
-                        contentDescription = "Mic",
-                        tint = Color.White,
-                        modifier = Modifier.size(23.dp)
+            Box(
+                modifier = Modifier
+                    .shadow(
+                        elevation = 14.dp,
+                        shape = RoundedCornerShape(999.dp),
+                        ambientColor = palette.micGradient.first(),
+                        spotColor = palette.micGradient.last()
                     )
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Brush.linearGradient(palette.micGradient))
+                    .clickable(onClick = onStartVoice)
+                    .padding(start = 8.dp, end = 18.dp, top = 7.dp, bottom = 7.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.22f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Mic,
+                            contentDescription = "Voice Note",
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(9.dp))
+                    Column {
+                        Text(
+                            text = str.speakToNote,
+                            color = Color.White,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            text = if (hasGeminiKey) str.aiSubtitleGemini else str.aiSubtitleLocal,
+                            color = Color.White.copy(alpha = 0.86f),
+                            fontSize = 9.8.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
-                Spacer(modifier = Modifier.width(10.dp))
-                Column {
-                    Text(
-                        text = str.speakToNote,
-                        color = Color.White,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                    Text(
-                        text = if (hasGeminiKey) str.aiSubtitleGemini else str.aiSubtitleLocal,
-                        color = Color.White.copy(alpha = 0.86f),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
+            }
+
+            // Pen Icon Button (Manual Typing Note Screen)
+            Box(
+                modifier = Modifier
+                    .size(54.dp)
+                    .shadow(elevation = 12.dp, shape = CircleShape)
+                    .clip(CircleShape)
+                    .background(Color(0xFF0F172A))
+                    .border(2.dp, palette.accent, CircleShape)
+                    .clickable(onClick = onStartManualNote),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Edit,
+                    contentDescription = "మాన్యువల్ నోట్ రాయండి",
+                    tint = Color.White,
+                    modifier = Modifier.size(24.dp)
+                )
             }
         }
     }
@@ -529,7 +556,6 @@ private fun NoteGridCard(
                     )
                 }
 
-                // Real Person Name Pill Badge (replaces device model number)
                 if (note.updatedByDevice.isNotBlank()) {
                     Box(
                         modifier = Modifier

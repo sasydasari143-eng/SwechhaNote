@@ -59,6 +59,7 @@ import com.swechhanote.app.ui.screens.ChittiTabScreen
 import com.swechhanote.app.ui.screens.CloudLoginScreen
 import com.swechhanote.app.ui.screens.ExpensesTabScreen
 import com.swechhanote.app.ui.screens.HomeScreen
+import com.swechhanote.app.ui.screens.ManualNoteScreen
 import com.swechhanote.app.ui.screens.NoteDetailScreen
 import com.swechhanote.app.ui.screens.SettingsScreen
 import com.swechhanote.app.ui.screens.VoiceRecordingScreen
@@ -69,6 +70,7 @@ import kotlinx.coroutines.delay
 private sealed interface SwechhaRoute {
     data object MainTabs : SwechhaRoute
     data object Voice : SwechhaRoute
+    data object ManualNote : SwechhaRoute
     data class Detail(val noteId: String) : SwechhaRoute
     data object Settings : SwechhaRoute
     data object CloudLogin : SwechhaRoute
@@ -155,6 +157,7 @@ private fun SwechhaNoteApp(
     val downloadProgress by viewModel.downloadProgress.collectAsState()
 
     val isListening by viewModel.voiceRecorder.isListening.collectAsState()
+    val isAudioMode by viewModel.voiceRecorder.isAudioMode.collectAsState()
     val transcript by viewModel.voiceRecorder.transcript.collectAsState()
     val rmsLevel by viewModel.voiceRecorder.rmsLevel.collectAsState()
     val voiceError by viewModel.voiceRecorder.errorMessage.collectAsState()
@@ -214,7 +217,7 @@ private fun SwechhaNoteApp(
     ) { granted ->
         if (granted) {
             viewModel.haptics.micStart()
-            viewModel.voiceRecorder.startListening(activeVoiceLang)
+            viewModel.voiceRecorder.startContinuousRecording(activeVoiceLang, nonStopAudioMode = false)
         }
     }
 
@@ -279,7 +282,7 @@ private fun SwechhaNoteApp(
             Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
         if (hasPerm) {
-            viewModel.voiceRecorder.startListening(activeVoiceLang)
+            viewModel.voiceRecorder.startContinuousRecording(activeVoiceLang, nonStopAudioMode = false)
         } else {
             micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
@@ -343,7 +346,11 @@ private fun SwechhaNoteApp(
                                                 viewModel.haptics.cardTap()
                                                 currentRoute = SwechhaRoute.Detail(note.id)
                                             },
-                                            onStartVoice = { openVoiceScreen() }
+                                            onStartVoice = { openVoiceScreen() },
+                                            onStartManualNote = {
+                                                viewModel.haptics.lightTap()
+                                                currentRoute = SwechhaRoute.ManualNote
+                                            }
                                         )
 
                                         1 -> ChittiTabScreen(
@@ -416,41 +423,26 @@ private fun SwechhaNoteApp(
                         SwechhaRoute.Voice -> {
                             VoiceRecordingScreen(
                                 isListening = isListening,
+                                isAudioMode = isAudioMode,
                                 transcript = transcript,
                                 rmsLevel = rmsLevel,
                                 errorMessage = voiceError,
                                 isAnalyzing = isAnalyzing,
                                 hasGeminiApiKey = settings.geminiApiKey.isNotBlank(),
                                 voiceLanguage = activeVoiceLang,
+                                onSwitchAudioMode = { useAudio ->
+                                    viewModel.haptics.lightTap()
+                                    viewModel.voiceRecorder.startContinuousRecording(activeVoiceLang, nonStopAudioMode = useAudio)
+                                },
                                 onLanguageChange = { lang ->
                                     viewModel.haptics.lightTap()
                                     activeVoiceLang = lang
-                                    if (isListening) {
-                                        viewModel.voiceRecorder.pauseListening()
-                                        viewModel.voiceRecorder.startListening(lang)
-                                    }
+                                    viewModel.voiceRecorder.startContinuousRecording(lang, nonStopAudioMode = isAudioMode)
                                 },
                                 onTranscriptEdit = { viewModel.voiceRecorder.setManualTranscript(it) },
-                                onToggleListening = {
-                                    if (isListening) {
-                                        viewModel.haptics.lightTap()
-                                        viewModel.voiceRecorder.pauseListening()
-                                    } else {
-                                        val hasPerm = ContextCompat.checkSelfPermission(
-                                            context,
-                                            Manifest.permission.RECORD_AUDIO
-                                        ) == PackageManager.PERMISSION_GRANTED
-                                        if (hasPerm) {
-                                            viewModel.haptics.micStart()
-                                            viewModel.voiceRecorder.startListening(activeVoiceLang)
-                                        } else {
-                                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                        }
-                                    }
-                                },
                                 onOpenGoogleVoiceDialog = {
                                     viewModel.haptics.micStart()
-                                    viewModel.voiceRecorder.pauseListening()
+                                    viewModel.voiceRecorder.stopListening()
                                     val voiceIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                                         putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                                         putExtra(RecognizerIntent.EXTRA_LANGUAGE, activeVoiceLang)
@@ -462,15 +454,42 @@ private fun SwechhaNoteApp(
                                         viewModel.showToast("ఈ ఫోన్‌లో Google Voice అందుబాటులో లేదు")
                                     }
                                 },
-                                onAnalyzeAndSave = {
-                                    viewModel.voiceRecorder.stopListening()
-                                    viewModel.analyzeAndSaveVoiceNote(transcript) { savedNote ->
-                                        currentRoute = SwechhaRoute.Detail(savedNote.id)
+                                onStopAndAnalyze = {
+                                    val audioFile = viewModel.voiceRecorder.stopAllAndGetAudioFile()
+                                    if (isAudioMode && audioFile != null) {
+                                        viewModel.analyzeAudioFileAndSave(audioFile) { savedNote ->
+                                            currentRoute = SwechhaRoute.Detail(savedNote.id)
+                                        }
+                                    } else {
+                                        val finalTranscript = viewModel.voiceRecorder.transcript.value
+                                        viewModel.analyzeAndSaveVoiceNote(finalTranscript) { savedNote ->
+                                            currentRoute = SwechhaRoute.Detail(savedNote.id)
+                                        }
                                     }
                                 },
                                 onClose = {
                                     viewModel.haptics.lightTap()
                                     viewModel.voiceRecorder.stopListening()
+                                    currentRoute = SwechhaRoute.MainTabs
+                                }
+                            )
+                        }
+
+                        SwechhaRoute.ManualNote -> {
+                            ManualNoteScreen(
+                                isAnalyzing = isAnalyzing,
+                                onSaveManual = { t, b, cat, col ->
+                                    viewModel.saveManualNote(t, b, cat, col) { saved ->
+                                        currentRoute = SwechhaRoute.Detail(saved.id)
+                                    }
+                                },
+                                onAnalyzeWithAi = { fullText ->
+                                    viewModel.analyzeAndSaveVoiceNote(fullText) { saved ->
+                                        currentRoute = SwechhaRoute.Detail(saved.id)
+                                    }
+                                },
+                                onBack = {
+                                    viewModel.haptics.lightTap()
                                     currentRoute = SwechhaRoute.MainTabs
                                 }
                             )

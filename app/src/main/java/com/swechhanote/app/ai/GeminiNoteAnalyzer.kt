@@ -11,7 +11,9 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import org.json.JSONArray
 import org.json.JSONObject
+import android.util.Base64
 import java.io.BufferedReader
+import java.io.File
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
@@ -39,7 +41,8 @@ private data class GeminiNotePayload(
     val calculationExpression: String = "",
     val cardColor: String = "YELLOW",
     val reminderEpochMillis: Long? = null,
-    val reminderLabel: String = ""
+    val reminderLabel: String = "",
+    val transcript: String = ""
 )
 
 @Serializable
@@ -63,6 +66,138 @@ class GeminiNoteAnalyzer {
         coerceInputValues = true
     }
 
+    suspend fun analyzeAudioFile(
+        audioFile: File,
+        apiKey: String,
+        modelName: String = "gemini-2.5-flash",
+        deviceName: String = "",
+        deviceId: String = ""
+    ): AnalysisOutcome = withContext(Dispatchers.IO) {
+        val key = apiKey.trim()
+        val nowMillis = System.currentTimeMillis()
+        if (key.isEmpty()) {
+            val fallback = SmartNote(
+                title = "ఆడియో నోట్",
+                briefDescription = "నాన్‌స్టాప్ ఆడియో అనాలిసిస్ కోసం సెట్టింగ్స్‌లో Google Gemini API Key జోడించండి.",
+                createdAtMillis = nowMillis,
+                updatedAtMillis = nowMillis,
+                updatedByDevice = deviceName,
+                updatedByDeviceId = deviceId
+            )
+            return@withContext AnalysisOutcome(fallback, "⚠️ నాన్‌స్టాప్ ఆడియోకు Google Gemini API Key అవసరం", false)
+        }
+        try {
+            val audioBytes = audioFile.readBytes()
+            val base64Audio = Base64.encodeToString(audioBytes, Base64.NO_WRAP)
+            val nowHuman = SimpleDateFormat("yyyy-MM-dd HH:mm (EEEE, Z)", Locale.US).format(Date(nowMillis))
+            val model = modelName.ifBlank { "gemini-2.5-flash" }
+            val encodedKey = URLEncoder.encode(key, "UTF-8")
+            val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$encodedKey"
+            val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 20_000
+                readTimeout = 45_000
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+            }
+
+            val prompt = """
+                You are the AI brain inside "స్వేచ్ఛ నోట్" (Swechha Note). Listen carefully to this Telugu/English voice audio recording.
+                Current local date/time: $nowHuman (epoch millis: $nowMillis).
+                Return ONLY a valid JSON object matching this exact schema:
+                {
+                  "transcript": "Full accurate Telugu/English transcription of everything spoken in the audio",
+                  "title": "Short catchy Telugu title (max 5 words)",
+                  "category": "One Telugu category: షాపింగ్, ఆఫీస్, లెక్కలు, వ్యక్తిగతం, పనులు, ఆరోగ్యం",
+                  "categoryEmoji": "Single relevant emoji",
+                  "briefDescription": "Clear 2-sentence Telugu summary of everything spoken",
+                  "points": [{"text": "Actionable Telugu bullet point", "tag": "1-word Telugu tag", "color": "PURPLE|BLUE|GREEN|ORANGE|PINK|TEAL"}],
+                  "calculations": [{"label": "Item label in Telugu", "amount": 100.0}],
+                  "calculationExpression": "e.g. '60 + 240 = 300' or empty string",
+                  "cardColor": "YELLOW|BLUE|GREEN|PURPLE|PEACH|PINK",
+                  "reminderEpochMillis": null or future Unix epoch millis if a time/reminder was spoken,
+                  "reminderLabel": "Short Telugu reminder label or empty string"
+                }
+            """.trimIndent()
+
+            val parts = JSONArray().apply {
+                put(JSONObject().put("text", prompt))
+                put(JSONObject().put("inlineData", JSONObject().apply {
+                    put("mimeType", "audio/mp4")
+                    put("data", base64Audio)
+                }))
+            }
+
+            val reqJson = JSONObject().apply {
+                put("contents", JSONArray().put(JSONObject().put("parts", parts)))
+                put("generationConfig", JSONObject().apply {
+                    put("temperature", 0.25)
+                    put("responseMimeType", "application/json")
+                })
+            }
+
+            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(reqJson.toString()) }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val rawResponse = BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
+            conn.disconnect()
+
+            if (code !in 200..299) {
+                val errMsg = try {
+                    JSONObject(rawResponse).optJSONObject("error")?.optString("message") ?: "HTTP $code"
+                } catch (_: Exception) { "HTTP $code" }
+                throw RuntimeException(errMsg)
+            }
+
+            val root = JSONObject(rawResponse)
+            val textContent = root.getJSONArray("candidates")
+                .getJSONObject(0).getJSONObject("content")
+                .getJSONArray("parts").getJSONObject(0).getString("text")
+                .trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+
+            val payload = json.decodeFromString<GeminiNotePayload>(textContent)
+            val mappedPoints = payload.points.filter { it.text.isNotBlank() }.mapIndexed { idx, p ->
+                val color = PointColor.entries.firstOrNull { it.name.equals(p.color, ignoreCase = true) }
+                    ?: PointColor.entries[idx % PointColor.entries.size]
+                NotePoint(text = p.text.trim(), tag = p.tag.ifBlank { "పాయింట్" }, color = color)
+            }
+            val mappedCalcs = payload.calculations.filter { it.label.isNotBlank() || it.amount != 0.0 }
+                .map { CalculationItem(label = it.label.ifBlank { "ఐటమ్" }, amount = it.amount) }
+            val cardColor = NoteCardColor.entries.firstOrNull { it.name.equals(payload.cardColor, ignoreCase = true) }
+                ?: NoteCardColor.YELLOW
+            val validReminder = payload.reminderEpochMillis?.takeIf { it > nowMillis + 30_000L }
+
+            val note = SmartNote(
+                title = payload.title.ifBlank { "స్వేచ్ఛ ఆడియో నోట్" },
+                category = payload.category.ifBlank { "రోజువారీ" },
+                categoryEmoji = payload.categoryEmoji.ifBlank { "🎙️" },
+                briefDescription = payload.briefDescription.ifBlank { payload.transcript },
+                points = mappedPoints.ifEmpty { listOf(NotePoint(text = payload.transcript.ifBlank { "ఆడియో నోట్" }, tag = "నోట్", color = PointColor.BLUE)) },
+                calculations = mappedCalcs,
+                calculationExpression = payload.calculationExpression,
+                rawTranscript = payload.transcript,
+                cardColor = cardColor,
+                createdAtMillis = nowMillis,
+                updatedAtMillis = nowMillis,
+                updatedByDevice = deviceName,
+                updatedByDeviceId = deviceId,
+                reminderAtMillis = validReminder,
+                reminderLabel = if (validReminder != null) payload.reminderLabel.ifBlank { payload.title } else "",
+                poweredByGemini = true
+            )
+            AnalysisOutcome(note, "🎧 Google Gemini ఆడియో అనాలిసిస్ పూర్తయింది!", true)
+        } catch (e: Exception) {
+            val errNote = SmartNote(
+                title = "ఆడియో అనాలిసిస్ లోపం",
+                briefDescription = "ఆడియో ప్రాసెస్ కాలేదు: ${e.message}",
+                createdAtMillis = nowMillis,
+                updatedAtMillis = nowMillis,
+                updatedByDevice = deviceName,
+                updatedByDeviceId = deviceId
+            )
+            AnalysisOutcome(errNote, "❌ ఆడియో లోపం: ${e.message}", false)
+        }
+    }
     suspend fun analyzeTranscript(
         transcript: String,
         apiKey: String,

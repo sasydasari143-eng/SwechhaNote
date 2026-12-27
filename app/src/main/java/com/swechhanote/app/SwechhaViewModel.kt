@@ -21,6 +21,9 @@ import com.swechhanote.app.model.AppUpdateInfo
 import com.swechhanote.app.model.CalculationItem
 import com.swechhanote.app.model.CloudUserState
 import com.swechhanote.app.model.NoteCardColor
+import com.swechhanote.app.model.NotePoint
+import com.swechhanote.app.model.PointColor
+import java.io.File
 import com.swechhanote.app.model.SmartNote
 import com.swechhanote.app.model.SwechhaThemeMode
 import com.swechhanote.app.reminder.NotificationChannels
@@ -506,6 +509,78 @@ class SwechhaViewModel(application: Application) : AndroidViewModel(application)
     fun clearToast() { _toastMessage.value = null }
     fun showToast(msg: String) { _toastMessage.value = msg }
 
+    fun saveManualNote(
+        title: String,
+        body: String,
+        category: String,
+        cardColor: NoteCardColor,
+        onSaved: (SmartNote) -> Unit
+    ) {
+        haptics.success()
+        val now = System.currentTimeMillis()
+        val lines = body.lines().map { it.trim() }.filter { it.isNotBlank() }
+        val palette = PointColor.entries
+        val points = lines.mapIndexed { idx, line ->
+            NotePoint(text = line, tag = "పాయింట్", color = palette[idx % palette.size])
+        }
+        val emoji = when (category) {
+            "షాపింగ్" -> "🛒"
+            "ఆఫీస్" -> "💼"
+            "లెక్కలు" -> "🧮"
+            "పనులు" -> "✅"
+            "వ్యక్తిగతం" -> "📝"
+            else -> "✍️"
+        }
+        val note = SmartNote(
+            title = title.ifBlank { "కొత్త నోట్" },
+            category = category,
+            categoryEmoji = emoji,
+            briefDescription = body.ifBlank { title },
+            points = points,
+            rawTranscript = body,
+            cardColor = cardColor,
+            createdAtMillis = now,
+            updatedAtMillis = now,
+            updatedByDevice = currentUserName(),
+            updatedByDeviceId = cloudSync.deviceId,
+            poweredByGemini = false
+        )
+        viewModelScope.launch {
+            repository.addNote(note)
+            if (cloudSync.userState.value.isSignedIn) {
+                cloudSync.uploadNote(note)
+            }
+            _toastMessage.value = "✅ నోట్ సేవ్ & క్లౌడ్ సింక్ అయింది!"
+            onSaved(note)
+        }
+    }
+
+    fun analyzeAudioFileAndSave(audioFile: File, onSaved: (SmartNote) -> Unit) {
+        haptics.micStop()
+        viewModelScope.launch {
+            _isAnalyzing.value = true
+            val cfg = settings.value
+            val outcome = analyzer.analyzeAudioFile(
+                audioFile = audioFile,
+                apiKey = cfg.geminiApiKey,
+                modelName = cfg.geminiModel,
+                deviceName = currentUserName(),
+                deviceId = cloudSync.deviceId
+            )
+            audioFile.delete()
+            repository.addNote(outcome.note)
+            if (outcome.note.hasActiveReminder) {
+                ReminderScheduler.scheduleReminder(appContext, outcome.note)
+            }
+            if (cloudSync.userState.value.isSignedIn) {
+                cloudSync.uploadNote(outcome.note)
+            }
+            _isAnalyzing.value = false
+            haptics.success()
+            _toastMessage.value = outcome.statusMessage
+            onSaved(outcome.note)
+        }
+    }
     fun analyzeAndSaveVoiceNote(transcript: String, onSaved: (SmartNote) -> Unit) {
         val text = transcript.trim()
         if (text.isBlank()) {

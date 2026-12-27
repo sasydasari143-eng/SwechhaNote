@@ -1,0 +1,1 @@
+﻿# Swechha Note ProGuard Rules

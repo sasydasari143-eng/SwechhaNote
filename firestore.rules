@@ -1,0 +1,200 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model (3-Tab Universal Email-ID Multi-Device Sync)
+// ===============================================================
+//
+// Any user signing in with an Email ID owns /users/{userId}/...
+// Multiple devices signed into the same Email ID share the exact
+// same Firebase Auth UID and sync ALL 3 tabs in real time:
+//
+// 1. /users/{userId}/notes/{noteId}      -> AI Voice Notes + Clock Alarms
+// 2. /users/{userId}/chittis/{chittiId}  -> Chitti Lekkalu (Chit Fund)
+// 3. /users/{userId}/emis/{emiId}        -> EMI & Loan Tracker
+// 4. /users/{userId}/expenses/{expId}    -> SMS Auto-Expenses & Khata
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default deny all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == resource.data.uid;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Tab 1: AI Notes Validator
+    function isValidNote(data, userId, noteId) {
+      let allowedFields = [
+        'id', 'uid', 'title', 'category', 'categoryEmoji',
+        'briefDescription', 'pointsJson', 'calculationsJson',
+        'calculationExpression', 'rawTranscript', 'cardColor',
+        'createdAtMillis', 'updatedAtMillis', 'updatedByDevice',
+        'updatedByDeviceId', 'reminderAtMillis', 'reminderLabel',
+        'reminderRepeatMinutes', 'poweredByGemini'
+      ];
+      let validColors = ['YELLOW', 'BLUE', 'GREEN', 'PURPLE', 'PEACH', 'PINK'];
+
+      return hasOnlyAllowedFields(allowedFields) &&
+        hasRequiredFields(allowedFields) &&
+        data.id is string && data.id == noteId && data.id.size() >= 1 && data.id.size() <= 80 &&
+        data.uid is string && data.uid == userId && data.uid == request.auth.uid &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 60 &&
+        data.categoryEmoji is string && data.categoryEmoji.size() >= 1 && data.categoryEmoji.size() <= 16 &&
+        data.briefDescription is string && data.briefDescription.size() <= 2000 &&
+        data.pointsJson is string && data.pointsJson.size() <= 16000 &&
+        data.calculationsJson is string && data.calculationsJson.size() <= 16000 &&
+        data.calculationExpression is string && data.calculationExpression.size() <= 500 &&
+        data.rawTranscript is string && data.rawTranscript.size() <= 10000 &&
+        data.cardColor is string && data.cardColor in validColors &&
+        data.createdAtMillis is int && data.createdAtMillis > 0 &&
+        data.updatedAtMillis is int && data.updatedAtMillis >= data.createdAtMillis &&
+        data.updatedByDevice is string && data.updatedByDevice.size() <= 100 &&
+        data.updatedByDeviceId is string && data.updatedByDeviceId.size() <= 100 &&
+        data.reminderAtMillis is int && data.reminderAtMillis >= 0 &&
+        data.reminderLabel is string && data.reminderLabel.size() <= 300 &&
+        data.reminderRepeatMinutes is int && data.reminderRepeatMinutes in [0, 1, 15, 60, 1440] &&
+        data.poweredByGemini is bool;
+    }
+
+    // Tab 2A: Chitti Validator
+    function isValidChitti(data, userId, chittiId) {
+      let allowed = [
+        'id', 'uid', 'name', 'colorKey', 'totalAmount', 'totalMonths',
+        'isLifted', 'liftedMonth', 'payoutAmount', 'isFixedPreLift',
+        'preLiftAmount', 'postLiftFixedAmount', 'fixedStartsFromLiftedMonth',
+        'variableMonthlyAmountsJson', 'startMonth', 'startYear', 'dueDay',
+        'reminderEnabled', 'notes', 'createdAt'
+      ];
+      return hasOnlyAllowedFields(allowed) &&
+        hasRequiredFields(allowed) &&
+        data.id is string && data.id == chittiId && data.id.size() >= 1 && data.id.size() <= 80 &&
+        data.uid is string && data.uid == userId && data.uid == request.auth.uid &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+        data.colorKey is string && data.colorKey.size() <= 30 &&
+        data.totalAmount is number && data.totalAmount > 0 &&
+        data.totalMonths is int && data.totalMonths >= 1 && data.totalMonths <= 240 &&
+        data.isLifted is bool &&
+        data.liftedMonth is int && data.liftedMonth >= 0 && data.liftedMonth <= 240 &&
+        data.payoutAmount is number && data.payoutAmount >= 0 &&
+        data.isFixedPreLift is bool &&
+        data.preLiftAmount is number && data.preLiftAmount >= 0 &&
+        data.postLiftFixedAmount is number && data.postLiftFixedAmount >= 0 &&
+        data.fixedStartsFromLiftedMonth is bool &&
+        data.variableMonthlyAmountsJson is string && data.variableMonthlyAmountsJson.size() <= 16000 &&
+        data.startMonth is int && data.startMonth >= 1 && data.startMonth <= 12 &&
+        data.startYear is int && data.startYear >= 2000 && data.startYear <= 2100 &&
+        data.dueDay is int && data.dueDay >= 1 && data.dueDay <= 31 &&
+        data.reminderEnabled is bool &&
+        data.notes is string && data.notes.size() <= 2000 &&
+        data.createdAt is int && data.createdAt > 0;
+    }
+
+    // Tab 2B: EMI Validator
+    function isValidEmi(data, userId, emiId) {
+      let allowed = [
+        'id', 'uid', 'name', 'colorKey', 'loanAmount', 'annualInterestRate',
+        'tenureMonths', 'startMonth', 'startYear', 'dueDay',
+        'reminderEnabled', 'notes', 'createdAt'
+      ];
+      return hasOnlyAllowedFields(allowed) &&
+        hasRequiredFields(allowed) &&
+        data.id is string && data.id == emiId && data.id.size() >= 1 && data.id.size() <= 80 &&
+        data.uid is string && data.uid == userId && data.uid == request.auth.uid &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+        data.colorKey is string && data.colorKey.size() <= 30 &&
+        data.loanAmount is number && data.loanAmount > 0 &&
+        data.annualInterestRate is number && data.annualInterestRate >= 0 && data.annualInterestRate <= 100 &&
+        data.tenureMonths is int && data.tenureMonths >= 1 && data.tenureMonths <= 600 &&
+        data.startMonth is int && data.startMonth >= 1 && data.startMonth <= 12 &&
+        data.startYear is int && data.startYear >= 2000 && data.startYear <= 2100 &&
+        data.dueDay is int && data.dueDay >= 1 && data.dueDay <= 31 &&
+        data.reminderEnabled is bool &&
+        data.notes is string && data.notes.size() <= 2000 &&
+        data.createdAt is int && data.createdAt > 0;
+    }
+
+    // Tab 3: SMS Auto-Expense & Khata Validator
+    function isValidExpense(data, userId, expId) {
+      let allowed = [
+        'id', 'uid', 'merchant', 'amount', 'isDebit', 'paymentMode',
+        'category', 'categoryEmoji', 'fromSms', 'note',
+        'timestampMillis', 'updatedByUser', 'updatedByDeviceId'
+      ];
+      return hasOnlyAllowedFields(allowed) &&
+        hasRequiredFields(allowed) &&
+        data.id is string && data.id == expId && data.id.size() >= 1 && data.id.size() <= 80 &&
+        data.uid is string && data.uid == userId && data.uid == request.auth.uid &&
+        data.merchant is string && data.merchant.size() >= 1 && data.merchant.size() <= 160 &&
+        data.amount is number && data.amount > 0 &&
+        data.isDebit is bool &&
+        data.paymentMode is string && data.paymentMode.size() <= 40 &&
+        data.category is string && data.category.size() <= 60 &&
+        data.categoryEmoji is string && data.categoryEmoji.size() <= 16 &&
+        data.fromSms is bool &&
+        data.note is string && data.note.size() <= 500 &&
+        data.timestampMillis is int && data.timestampMillis > 0 &&
+        data.updatedByUser is string && data.updatedByUser.size() <= 100 &&
+        data.updatedByDeviceId is string && data.updatedByDeviceId.size() <= 100;
+    }
+
+    match /users/{userId}/notes/{noteId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && uidUnchanged() && isValidNote(request.resource.data, userId, noteId);
+      allow update: if isOwner(userId) && uidNotModified() && areImmutableFieldsUnchanged(['id', 'uid', 'createdAtMillis']) && isValidNote(request.resource.data, userId, noteId);
+      allow delete: if isOwner(userId);
+    }
+
+    match /users/{userId}/chittis/{chittiId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && uidUnchanged() && isValidChitti(request.resource.data, userId, chittiId);
+      allow update: if isOwner(userId) && uidNotModified() && areImmutableFieldsUnchanged(['id', 'uid', 'createdAt']) && isValidChitti(request.resource.data, userId, chittiId);
+      allow delete: if isOwner(userId);
+    }
+
+    match /users/{userId}/emis/{emiId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && uidUnchanged() && isValidEmi(request.resource.data, userId, emiId);
+      allow update: if isOwner(userId) && uidNotModified() && areImmutableFieldsUnchanged(['id', 'uid', 'createdAt']) && isValidEmi(request.resource.data, userId, emiId);
+      allow delete: if isOwner(userId);
+    }
+
+    match /users/{userId}/expenses/{expId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && uidUnchanged() && isValidExpense(request.resource.data, userId, expId);
+      allow update: if isOwner(userId) && uidNotModified() && areImmutableFieldsUnchanged(['id', 'uid', 'timestampMillis']) && isValidExpense(request.resource.data, userId, expId);
+      allow delete: if isOwner(userId);
+    }
+  }
+}

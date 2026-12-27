@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "183198158181",
+    "project_id": "swechha-note-app-2026",
+    "storage_bucket": "swechha-note-app-2026.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:183198158181:android:907d391ad6b8a3751fa58c",
+        "android_client_info": {
+          "package_name": "com.swechhanote.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDEIwNWi00uZVa6NoybqLzRlC-Mn-sWAUQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

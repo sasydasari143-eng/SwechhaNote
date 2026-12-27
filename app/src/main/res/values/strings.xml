@@ -1,0 +1,7 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">స్వేచ్ఛ నోట్</string>
+    <string name="widget_quick_mic_label">స్వేచ్ఛ క్విక్ AI మైక్</string>
+    <string name="widget_expense_label">స్వేచ్ఛ ఈరోజు ఖర్చు</string>
+    <string name="widget_smart_note_label">స్వేచ్ఛ స్మార్ట్ నోట్ &amp; లెక్కలు</string>
+</resources>

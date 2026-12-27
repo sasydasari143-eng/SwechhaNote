@@ -1,65 +1,38 @@
 package com.swechhanote.app.expense
 
-import android.Manifest
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
-import android.provider.Telephony
-import androidx.core.content.ContextCompat
-import com.swechhanote.app.cloud.CloudSyncManager
-import com.swechhanote.app.data.SwechhaRepository
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import java.security.MessageDigest
 
 object SmsExpenseParser {
 
-    fun hasSmsPermission(context: Context): Boolean {
-        return ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.READ_SMS
-        ) == PackageManager.PERMISSION_GRANTED
-    }
-
-    fun scanRecentBankSms(
-        context: Context,
-        daysBack: Int = 30,
+    /**
+     * Parses one or multiple pasted/shared Bank or UPI SMS messages cleanly without requiring
+     * Android restricted READ_SMS / RECEIVE_SMS permissions.
+     */
+    fun parsePastedOrSharedText(
+        rawText: String,
         userName: String,
         deviceId: String
     ): List<ExpenseTransaction> {
-        if (!hasSmsPermission(context)) return emptyList()
-        val results = mutableListOf<ExpenseTransaction>()
-        val cutoff = System.currentTimeMillis() - daysBack * 24L * 3600_000L
+        val cleaned = rawText.trim()
+        if (cleaned.isBlank()) return emptyList()
 
-        try {
-            val cursor = context.contentResolver.query(
-                Uri.parse("content://sms/inbox"),
-                arrayOf("_id", "address", "body", "date"),
-                "date >= ?",
-                arrayOf(cutoff.toString()),
-                "date DESC"
-            )
-            cursor?.use { c ->
-                val idxAddr = c.getColumnIndex("address")
-                val idxBody = c.getColumnIndex("body")
-                val idxDate = c.getColumnIndex("date")
-                var count = 0
-                while (c.moveToNext() && count < 400) {
-                    count++
-                    val sender = if (idxAddr >= 0) c.getString(idxAddr).orEmpty() else ""
-                    val body = if (idxBody >= 0) c.getString(idxBody).orEmpty() else ""
-                    val date = if (idxDate >= 0) c.getLong(idxDate) else System.currentTimeMillis()
-                    parseTransactionSms(sender, body, date, userName, deviceId)?.let {
-                        results.add(it)
-                    }
-                }
-            }
-        } catch (_: Exception) {
+        // First try parsing entire block as a single SMS
+        val single = parseTransactionSms("SMS", cleaned, System.currentTimeMillis(), userName, deviceId)
+        if (single != null && !cleaned.contains("\n\n")) {
+            return listOf(single)
         }
-        return results
+
+        // Otherwise split by blank lines or individual lines to support pasting multiple messages
+        val blocks = cleaned.split(Regex("\\n\\s*\\n|\\n"))
+            .map { it.trim() }
+            .filter { it.length >= 10 }
+
+        val results = mutableListOf<ExpenseTransaction>()
+        blocks.forEachIndexed { idx, block ->
+            parseTransactionSms("SMS", block, System.currentTimeMillis() - idx * 1000L, userName, deviceId)
+                ?.let { results.add(it) }
+        }
+        return if (results.isNotEmpty()) results else listOfNotNull(single)
     }
 
     fun parseTransactionSms(
@@ -70,14 +43,13 @@ object SmsExpenseParser {
         deviceId: String
     ): ExpenseTransaction? {
         val text = body.trim()
-        if (text.length < 15) return null
+        if (text.length < 8) return null
         val lower = text.lowercase()
 
-        // Privacy filter: ignore OTPs, promotional messages, login alerts
+        // Privacy filter: ignore OTPs & login verification codes
         if (lower.containsAny(
                 "otp", "one time password", "verification code", "do not share",
-                "login code", "cvv", "requested money", "collect request", "has requested",
-                "will be debited", "upcoming", "due on", "offer", "cashback up to", "loan approved"
+                "login code", "cvv", "requested money", "collect request", "has requested"
             )
         ) {
             return null
@@ -85,57 +57,63 @@ object SmsExpenseParser {
 
         val isDebit = lower.containsAny(
             "debited", "spent", "paid to", "paid rs", "paid inr", "sent rs", "sent inr",
-            "withdrawn", "purchase of", "txn of rs", "deducted", "transferred to", "dr."
+            "withdrawn", "purchase of", "txn of rs", "deducted", "transferred to", "dr.",
+            "paid", "sent", "ఖర్చు", "కట్టారు"
         )
         val isCredit = lower.containsAny(
-            "credited", "received rs", "received inr", "deposited", "refund of", "cr."
+            "credited", "received rs", "received inr", "deposited", "refund of", "cr.",
+            "received", "జమ"
         )
 
-        if (!isDebit && !isCredit) return null
-
-        // Extract INR/Rs/₹ amount
         val amtRegex = Regex(
             """(?:rs\.?|inr|₹)\s*([0-9][0-9,]*(?:\.\d{1,2})?)""",
             RegexOption.IGNORE_CASE
         )
-        val amtMatch = amtRegex.find(text) ?: return null
+        val amtMatch = amtRegex.find(text)
+            ?: Regex("""\b([0-9][0-9,]*(?:\.\d{1,2})?)\s*(?:rs\.?|inr|రూపాయలు|రూ\.?|/-)""", RegexOption.IGNORE_CASE).find(text)
+            ?: return null
+
         val amount = amtMatch.groupValues[1].replace(",", "").toDoubleOrNull() ?: return null
         if (amount <= 0.0 || amount > 50_000_000.0) return null
 
+        val finalIsDebit = if (!isDebit && isCredit) false else true
+
         val paymentMode = when {
+            lower.contains("phonepe") -> "PhonePe"
+            lower.contains("gpay") || lower.contains("google pay") -> "GPay"
+            lower.contains("paytm") -> "Paytm"
             lower.contains("upi") || lower.contains("vpa") || lower.contains("@") -> "UPI"
             lower.contains("card") || lower.contains("pos") -> "Card"
             lower.contains("imps") || lower.contains("neft") || lower.contains("rtgs") -> "Bank"
-            else -> "Bank/UPI"
+            else -> "UPI/Bank"
         }
 
-        val merchant = extractMerchant(text, sender, isDebit)
-        val (cat, emoji) = classifyExpense(merchant + " " + lower)
+        val merchant = extractMerchant(text, sender, finalIsDebit)
+        val (cat, emoji) = classifyExpense("$merchant $lower")
 
-        // Deterministic ID based on sender+date(minute)+amount so re-scanning never duplicates
-        val idSeed = "${sender.take(12)}_${timestampMillis / 60_000L}_$amount"
+        val idSeed = "${text.take(40)}_${timestampMillis / 60_000L}_$amount"
         val hashId = "sms_" + sha256Short(idSeed)
 
         return ExpenseTransaction(
             id = hashId,
             merchant = merchant,
             amount = amount,
-            isDebit = isDebit,
+            isDebit = finalIsDebit,
             paymentMode = paymentMode,
             category = cat,
             categoryEmoji = emoji,
             fromSms = true,
-            note = sender.take(24),
+            note = text.take(120),
             timestampMillis = timestampMillis,
-            updatedByUser = userName.ifBlank { "నా ఫోన్" },
+            updatedByUser = userName.ifBlank { "యూజర్" },
             updatedByDeviceId = deviceId
         )
     }
 
     private fun extractMerchant(body: String, sender: String, isDebit: Boolean): String {
         val patterns = listOf(
-            Regex("""(?:to|at|towards|trf to|paid to)\s+([A-Za-z0-9 &._@-]{3,36}?)(?:\s*(?:on|via|ref|utr|upi|avl|bal|not|if|\.|,))""", RegexOption.IGNORE_CASE),
-            Regex("""(?:by|from)\s+([A-Za-z0-9 &._@-]{3,36}?)(?:\s*(?:on|via|ref|utr|avl|bal|\.|,))""", RegexOption.IGNORE_CASE),
+            Regex("""(?:to|at|towards|trf to|paid to)\s+([A-Za-z0-9 &._@-]{3,36}?)(?:\s*(?:on|via|ref|utr|upi|avl|bal|not|if|\.|,|$))""", RegexOption.IGNORE_CASE),
+            Regex("""(?:by|from)\s+([A-Za-z0-9 &._@-]{3,36}?)(?:\s*(?:on|via|ref|utr|avl|bal|\.|,|$))""", RegexOption.IGNORE_CASE),
             Regex("""VPA\s+([A-Za-z0-9._-]+@[A-Za-z0-9]+)""", RegexOption.IGNORE_CASE),
             Regex("""UPI/[A-Z0-9]+/([A-Za-z0-9 ._-]{3,28})""", RegexOption.IGNORE_CASE)
         )
@@ -146,7 +124,7 @@ object SmsExpenseParser {
             }
         }
         val cleanSender = sender.replace(Regex("^[A-Z]{2}-"), "").trim()
-        return if (cleanSender.isNotBlank()) {
+        return if (cleanSender.isNotBlank() && cleanSender != "SMS") {
             if (isDebit) "$cleanSender పేమెంట్" else "$cleanSender జమ"
         } else {
             if (isDebit) "ఆన్‌లైన్ పేమెంట్" else "బ్యాంక్ జమ"
@@ -172,35 +150,4 @@ object SmsExpenseParser {
     }
 
     private fun String.containsAny(vararg keys: String): Boolean = keys.any { this.contains(it) }
-}
-
-class SmsExpenseReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
-        val messages = Telephony.Sms.Intents.getMessagesFromIntent(intent) ?: return
-        if (messages.isEmpty()) return
-
-        val sender = messages.first().displayOriginatingAddress.orEmpty()
-        val fullBody = messages.joinToString("") { it.messageBody.orEmpty() }
-        val ts = messages.first().timestampMillis
-
-        val settingsRepo = SwechhaRepository(context)
-        val settings = settingsRepo.loadSettings()
-        val cloud = CloudSyncManager(context)
-        val parsed = SmsExpenseParser.parseTransactionSms(
-            sender = sender,
-            body = fullBody,
-            timestampMillis = ts,
-            userName = settings.deviceNickname.ifBlank { "నా ఫోన్" },
-            deviceId = cloud.deviceId
-        ) ?: return
-
-        val expRepo = ExpenseRepository(context)
-        CoroutineScope(Dispatchers.IO).launch {
-            expRepo.addOrUpdate(parsed)
-            if (cloud.userState.value.isSignedIn) {
-                cloud.uploadExpense(parsed)
-            }
-        }
-    }
 }

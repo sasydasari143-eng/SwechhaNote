@@ -293,28 +293,34 @@ class SwechhaViewModel(application: Application) : AndroidViewModel(application)
     }
 
     // ================= TAB 3: SMS AUTO-EXPENSES & KHATA (CLOUD SYNCED) =================
-    fun scanSmsExpenses() {
-        haptics.lightTap()
+    fun importPastedOrSharedSms(rawText: String): Boolean {
+        val parsed = SmsExpenseParser.parsePastedOrSharedText(
+            rawText = rawText,
+            userName = currentUserName(),
+            deviceId = cloudSync.deviceId
+        )
+        if (parsed.isEmpty()) {
+            _toastMessage.value = "⚠️ ఈ మెసేజ్‌లో బ్యాంక్ / UPI మొత్తం (₹) గుర్తించబడలేదు"
+            return false
+        }
+        haptics.success()
         viewModelScope.launch {
-            val scanned = withContext(Dispatchers.IO) {
-                SmsExpenseParser.scanRecentBankSms(
-                    context = appContext,
-                    daysBack = 30,
-                    userName = currentUserName(),
-                    deviceId = cloudSync.deviceId
-                )
-            }
-            val added = expenseRepo.mergeBatch(scanned)
+            val added = expenseRepo.mergeBatch(parsed)
             if (cloudSync.userState.value.isSignedIn) {
-                added.forEach { cloudSync.uploadExpense(it) }
+                parsed.forEach { cloudSync.uploadExpense(it) }
             }
-            haptics.success()
             _toastMessage.value = if (added.isNotEmpty()) {
-                "📩 ${added.size} కొత్త బ్యాంక్/UPI పేమెంట్లు SMS నుండి జోడించబడ్డాయి!"
+                "📩 ${added.size} పేమెంట్(లు) ఆటోమేటిక్‌గా ఖర్చులో యాడ్ & సింక్ అయ్యాయి!"
             } else {
-                "📩 SMS స్కాన్ పూర్తయింది (${scanned.size} లావాదేవీలు గుర్తించబడ్డాయి)"
+                "📩 ఈ పేమెంట్ ఇప్పటికే ఖర్చుల లిస్ట్‌లో ఉంది"
             }
         }
+        return true
+    }
+
+    fun markUserNamePromptSeen() {
+        val updated = settings.value.copy(hasSetUserName = true)
+        repository.updateSettings(updated)
     }
 
     fun addManualExpense(

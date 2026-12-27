@@ -5,7 +5,10 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.app.Activity
+import android.speech.RecognizerIntent
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -76,6 +79,7 @@ class MainActivity : ComponentActivity() {
     private val viewModel: SwechhaViewModel by viewModels()
     private val pendingStartVoice = mutableStateOf(false)
     private val pendingOpenNoteId = mutableStateOf<String?>(null)
+    private val pendingSharedText = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -88,9 +92,11 @@ class MainActivity : ComponentActivity() {
                 viewModel = viewModel,
                 startVoiceSignal = pendingStartVoice.value,
                 openNoteIdSignal = pendingOpenNoteId.value,
+                sharedTextSignal = pendingSharedText.value,
                 onConsumeSignals = {
                     pendingStartVoice.value = false
                     pendingOpenNoteId.value = null
+                    pendingSharedText.value = null
                 }
             )
         }
@@ -109,6 +115,10 @@ class MainActivity : ComponentActivity() {
         if (!openId.isNullOrBlank()) {
             pendingOpenNoteId.value = openId
         }
+        if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
+            val shared = intent.getStringExtra(Intent.EXTRA_TEXT)
+            if (!shared.isNullOrBlank()) pendingSharedText.value = shared
+        }
     }
 
     companion object {
@@ -122,6 +132,7 @@ private fun SwechhaNoteApp(
     viewModel: SwechhaViewModel,
     startVoiceSignal: Boolean,
     openNoteIdSignal: String?,
+    sharedTextSignal: String?,
     onConsumeSignals: () -> Unit
 ) {
     val context = LocalContext.current
@@ -153,6 +164,51 @@ private fun SwechhaNoteApp(
     var activeVoiceLang by remember(settings.voiceLanguage) { mutableStateOf(settings.voiceLanguage) }
     var showNameDialog by remember { mutableStateOf(!settings.hasSetUserName && settings.deviceNickname.isBlank()) }
 
+    val googleVoiceLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                ?.trim()
+                .orEmpty()
+            if (spoken.isNotEmpty()) {
+                viewModel.haptics.success()
+                viewModel.voiceRecorder.appendExternalSpeech(spoken)
+            }
+        }
+    }
+
+    var lastBackPressTime by remember { mutableStateOf(0L) }
+
+    // Fix Android Back Button: always navigate back cleanly instead of closing the app!
+    BackHandler(enabled = true) {
+        when {
+            currentRoute == SwechhaRoute.Voice -> {
+                viewModel.haptics.lightTap()
+                viewModel.voiceRecorder.stopListening()
+                currentRoute = SwechhaRoute.MainTabs
+            }
+            currentRoute != SwechhaRoute.MainTabs -> {
+                viewModel.haptics.lightTap()
+                currentRoute = SwechhaRoute.MainTabs
+            }
+            activeBottomTab != 0 -> {
+                viewModel.haptics.lightTap()
+                activeBottomTab = 0
+            }
+            else -> {
+                val now = System.currentTimeMillis()
+                if (now - lastBackPressTime < 2200L) {
+                    (context as? Activity)?.finish()
+                } else {
+                    lastBackPressTime = now
+                    viewModel.showToast("మళ్ళీ బ్యాక్ నొక్కితే యాప్ క్లోజ్ అవుతుంది")
+                }
+            }
+        }
+    }
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -168,16 +224,6 @@ private fun SwechhaNoteApp(
         if (granted) {
             viewModel.haptics.success()
             viewModel.showToast("🔔 నోటిఫికేషన్లు & రిమైండర్లు అలో చేయబడ్డాయి!")
-        }
-    }
-
-    val smsPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) { perms ->
-        if (perms[Manifest.permission.READ_SMS] == true) {
-            viewModel.scanSmsExpenses()
-        } else {
-            viewModel.showToast("📩 బ్యాంక్ SMS ఆటో-రీడ్ కోసం SMS అనుమతి అవసరం")
         }
     }
 
@@ -208,7 +254,16 @@ private fun SwechhaNoteApp(
         }
     }
 
-    LaunchedEffect(startVoiceSignal, openNoteIdSignal) {
+    LaunchedEffect(startVoiceSignal, openNoteIdSignal, sharedTextSignal) {
+        if (!sharedTextSignal.isNullOrBlank()) {
+            val ok = viewModel.importPastedOrSharedSms(sharedTextSignal)
+            if (ok) {
+                activeBottomTab = 2
+                currentRoute = SwechhaRoute.MainTabs
+            }
+            onConsumeSignals()
+            return@LaunchedEffect
+        }
         if (startVoiceSignal) {
             openVoiceScreen()
             onConsumeSignals()
@@ -243,10 +298,6 @@ private fun SwechhaNoteApp(
                                             selectedCategory = selectedCategory,
                                             onSearchChange = viewModel::updateSearchQuery,
                                             onCategorySelect = viewModel::selectCategory,
-                                            onEditUserName = {
-                                                viewModel.haptics.lightTap()
-                                                showNameDialog = true
-                                            },
                                             onCycleTheme = viewModel::cycleTheme,
                                             onOpenCloudLogin = {
                                                 viewModel.haptics.lightTap()
@@ -277,15 +328,7 @@ private fun SwechhaNoteApp(
                                             expenses = expenses,
                                             cloudUser = cloudUser,
                                             userName = settings.deviceNickname,
-                                            onRequestSmsPermissionAndScan = {
-                                                smsPermissionLauncher.launch(
-                                                    arrayOf(
-                                                        Manifest.permission.READ_SMS,
-                                                        Manifest.permission.RECEIVE_SMS
-                                                    )
-                                                )
-                                            },
-                                            onScanSmsNow = viewModel::scanSmsExpenses,
+                                            onImportPastedSms = { viewModel.importPastedOrSharedSms(it) },
                                             onAddManualExpense = viewModel::addManualExpense,
                                             onDeleteExpense = viewModel::deleteExpense,
                                             onOpenSettings = {
@@ -371,6 +414,20 @@ private fun SwechhaNoteApp(
                                         } else {
                                             micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                         }
+                                    }
+                                },
+                                onOpenGoogleVoiceDialog = {
+                                    viewModel.haptics.micStart()
+                                    viewModel.voiceRecorder.pauseListening()
+                                    val voiceIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, activeVoiceLang)
+                                        putExtra(RecognizerIntent.EXTRA_PROMPT, "తెలుగులో లేదా ఇంగ్లీష్‌లో మాట్లాడండి...")
+                                    }
+                                    try {
+                                        googleVoiceLauncher.launch(voiceIntent)
+                                    } catch (_: Exception) {
+                                        viewModel.showToast("ఈ ఫోన్‌లో Google Voice అందుబాటులో లేదు")
                                     }
                                 },
                                 onAnalyzeAndSave = {
@@ -469,7 +526,7 @@ private fun SwechhaNoteApp(
                 if (showNameDialog) {
                     UserNamePromptDialog(
                         initialName = settings.deviceNickname,
-                        onDismiss = { showNameDialog = false },
+                        onDismiss = { viewModel.markUserNamePromptSeen(); showNameDialog = false },
                         onSave = { name ->
                             viewModel.saveUserDisplayName(name)
                             showNameDialog = false

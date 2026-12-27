@@ -1,4 +1,4 @@
-﻿package com.swechhanote.app.ui.screens
+package com.swechhanote.app.ui.screens
 
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -72,6 +72,7 @@ fun VoiceRecordingScreen(
     onLanguageChange: (String) -> Unit,
     onTranscriptEdit: (String) -> Unit,
     onToggleListening: () -> Unit,
+    onOpenGoogleVoiceDialog: () -> Unit,
     onAnalyzeAndSave: () -> Unit,
     onClose: () -> Unit
 ) {
@@ -337,14 +338,14 @@ fun VoiceRecordingScreen(
                     modifier = Modifier
                         .weight(1f)
                         .clickable {
-                            onTranscriptEdit("ఈరోజు మార్కెట్‌లో పాలు 60 రూపాయలు, కూరగాయలు 240, పెట్రోల్ 500 ఖర్చయింది. సాయంత్రం 6 గంటలకు రవికి కాల్ చేయాలి, రేపు ఉదయం బైక్ సర్వీసింగ్ ఇవ్వాలి.")
+                            onOpenGoogleVoiceDialog()
                         },
                     shape = RoundedCornerShape(12.dp),
                     color = Color.White.copy(alpha = 0.08f),
                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
                 ) {
                     Text(
-                        text = "🧪 డెమో 1: ఖర్చులు & పనులు",
+                        text = "🎙️ Google వాయిస్ మైక్ (100% కచ్చితం)",
                         color = Color(0xFFE0E7FF),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,

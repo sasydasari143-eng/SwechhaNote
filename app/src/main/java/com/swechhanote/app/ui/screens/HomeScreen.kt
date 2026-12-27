@@ -73,7 +73,6 @@ fun HomeScreen(
     selectedCategory: String,
     onSearchChange: (String) -> Unit,
     onCategorySelect: (String) -> Unit,
-    onEditUserName: () -> Unit,
     onCycleTheme: () -> Unit,
     onOpenCloudLogin: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -83,7 +82,6 @@ fun HomeScreen(
     val palette = LocalSwechhaPalette.current
     val str = LocalAppStrings.current
     val hasGeminiKey = settings.geminiApiKey.isNotBlank()
-    val displayUserName = settings.deviceNickname.trim()
 
     val categories = listOf(str.allCategory) + notes.map { it.category }.distinct()
     val effectiveCat = if (selectedCategory == "అన్నీ" || selectedCategory == "All") str.allCategory else selectedCategory
@@ -211,58 +209,6 @@ fun HomeScreen(
                     }
                 }
             }
-
-            // Phone User Name Banner (replaces ugly device model number!)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp)
-                    .clip(RoundedCornerShape(15.dp))
-                    .background(palette.briefBg)
-                    .border(1.dp, palette.briefBorder, RoundedCornerShape(15.dp))
-                    .clickable(onClick = onEditUserName)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                    Box(
-                        modifier = Modifier
-                            .size(30.dp)
-                            .clip(CircleShape)
-                            .background(Brush.linearGradient(palette.micGradient)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = displayUserName.firstOrNull()?.toString() ?: "👤",
-                            color = Color.White,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(9.dp))
-                    Column {
-                        Text(
-                            text = if (displayUserName.isNotBlank()) "${str.thisPhoneUser}: $displayUserName" else str.setYourNameHint,
-                            color = palette.briefText,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(palette.accent)
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                ) {
-                    Text(str.editLabel, color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold)
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
 
             // Search Bar
             Row(

@@ -23,14 +23,12 @@ import com.swechhanote.app.model.CloudUserState
 import com.swechhanote.app.model.NoteCardColor
 import com.swechhanote.app.model.NotePoint
 import com.swechhanote.app.model.PointColor
-import java.io.File
 import com.swechhanote.app.model.SmartNote
 import com.swechhanote.app.model.SwechhaThemeMode
 import com.swechhanote.app.reminder.NotificationChannels
 import com.swechhanote.app.reminder.ReminderScheduler
 import com.swechhanote.app.ui.i18n.AppLanguage
 import com.swechhanote.app.update.AutoUpdateManager
-import com.swechhanote.app.voice.VoiceRecorderManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -46,7 +44,6 @@ class SwechhaViewModel(application: Application) : AndroidViewModel(application)
     val emiRepo = EmiRepository(appContext)
     val expenseRepo = ExpenseRepository(appContext)
     val haptics = HapticHelper(appContext)
-    val voiceRecorder = VoiceRecorderManager(appContext)
     val cloudSync = CloudSyncManager(appContext)
     private val analyzer = GeminiNoteAnalyzer()
 
@@ -555,32 +552,6 @@ class SwechhaViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun analyzeAudioFileAndSave(audioFile: File, onSaved: (SmartNote) -> Unit) {
-        haptics.micStop()
-        viewModelScope.launch {
-            _isAnalyzing.value = true
-            val cfg = settings.value
-            val outcome = analyzer.analyzeAudioFile(
-                audioFile = audioFile,
-                apiKey = cfg.geminiApiKey,
-                modelName = cfg.geminiModel,
-                deviceName = currentUserName(),
-                deviceId = cloudSync.deviceId
-            )
-            audioFile.delete()
-            repository.addNote(outcome.note)
-            if (outcome.note.hasActiveReminder) {
-                ReminderScheduler.scheduleReminder(appContext, outcome.note)
-            }
-            if (cloudSync.userState.value.isSignedIn) {
-                cloudSync.uploadNote(outcome.note)
-            }
-            _isAnalyzing.value = false
-            haptics.success()
-            _toastMessage.value = outcome.statusMessage
-            onSaved(outcome.note)
-        }
-    }
     fun analyzeAndSaveVoiceNote(transcript: String, onSaved: (SmartNote) -> Unit) {
         val text = transcript.trim()
         if (text.isBlank()) {
@@ -631,15 +602,66 @@ class SwechhaViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun updateNoteBriefAndTitle(note: SmartNote, newTitle: String, newBrief: String) {
-        haptics.success()
-        saveAndSyncUpdatedNote(
-            note.copy(
-                title = newTitle.trim().ifBlank { note.title },
-                briefDescription = newBrief.trim()
+    fun updateNoteBriefAndTitle(
+        note: SmartNote,
+        newTitle: String,
+        newBrief: String,
+        onDone: () -> Unit = {}
+    ) {
+        val cleanTitle = newTitle.trim().ifBlank { note.title }
+        val cleanBrief = newBrief.trim()
+        if (cleanBrief.isBlank()) {
+            haptics.success()
+            saveAndSyncUpdatedNote(note.copy(title = cleanTitle, briefDescription = cleanBrief))
+            _toastMessage.value = "✅ నోట్ అప్‌డేట్ & క్లౌడ్ సింక్ అయింది!"
+            onDone()
+            return
+        }
+        viewModelScope.launch {
+            _isAnalyzing.value = true
+            val cfg = settings.value
+            val outcome = analyzer.analyzeTranscript(
+                transcript = cleanBrief,
+                apiKey = cfg.geminiApiKey,
+                modelName = cfg.geminiModel,
+                deviceName = currentUserName(),
+                deviceId = cloudSync.deviceId
             )
-        )
-        _toastMessage.value = "✅ సారాంశం అప్‌డేట్ & క్లౌడ్ సింక్ అయింది!"
+            val palette = PointColor.entries
+            val regeneratedPoints = outcome.note.points.ifEmpty {
+                cleanBrief
+                    .split(Regex("[\n.!?।]+"))
+                    .map { it.trim() }
+                    .filter { it.isNotBlank() }
+                    .mapIndexed { idx, line ->
+                        NotePoint(text = line, tag = "పాయింట్", color = palette[idx % palette.size])
+                    }
+            }
+            val updatedCalcs = if (outcome.note.calculations.isNotEmpty()) {
+                outcome.note.calculations
+            } else {
+                note.calculations
+            }
+            val updatedExpr = if (outcome.note.calculations.isNotEmpty()) {
+                outcome.note.calculationExpression
+            } else {
+                note.calculationExpression
+            }
+            val updated = note.copy(
+                title = cleanTitle,
+                briefDescription = cleanBrief,
+                points = regeneratedPoints,
+                calculations = updatedCalcs,
+                calculationExpression = updatedExpr,
+                rawTranscript = cleanBrief,
+                poweredByGemini = outcome.usedGemini || note.poweredByGemini
+            )
+            saveAndSyncUpdatedNote(updated)
+            _isAnalyzing.value = false
+            haptics.success()
+            _toastMessage.value = "✅ సారాంశం & కలర్ పాయింట్లు అప్‌డేట్ అయ్యాయి!"
+            onDone()
+        }
     }
 
     fun addManualPointToNote(note: SmartNote, pointText: String, tag: String = "పాయింట్") {
@@ -718,7 +740,6 @@ class SwechhaViewModel(application: Application) : AndroidViewModel(application)
 
     override fun onCleared() {
         super.onCleared()
-        voiceRecorder.stopListening()
         cloudSync.stopRealtimeSync()
     }
 }

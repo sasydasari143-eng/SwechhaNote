@@ -1,5 +1,10 @@
 package com.swechhanote.app.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,30 +29,31 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -78,12 +84,11 @@ fun HomeScreen(
     onOpenCloudLogin: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenNote: (SmartNote) -> Unit,
-    onStartVoice: () -> Unit,
-    onStartManualNote: () -> Unit
+    onStartNewNote: () -> Unit
 ) {
     val palette = LocalSwechhaPalette.current
     val str = LocalAppStrings.current
-    val hasGeminiKey = settings.geminiApiKey.isNotBlank()
+    var showSearchBox by remember { mutableStateOf(false) }
 
     val categories = listOf(str.allCategory) + notes.map { it.category }.distinct()
     val effectiveCat = if (selectedCategory == "అన్నీ" || selectedCategory == "All") str.allCategory else selectedCategory
@@ -104,11 +109,11 @@ fun HomeScreen(
             .statusBarsPadding()
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Top App Bar
+            // Clean Top App Bar with compact Search Icon
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 12.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -121,13 +126,13 @@ fun HomeScreen(
                     Text(
                         text = "$iconEmoji ${str.appName}",
                         color = palette.textPrimary,
-                        fontSize = 21.sp,
+                        fontSize = 20.sp,
                         fontWeight = FontWeight.ExtraBold
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
-                            .padding(top = 2.dp)
+                            .padding(top = 1.dp)
                             .clickable(onClick = onOpenCloudLogin)
                     ) {
                         Box(
@@ -136,7 +141,7 @@ fun HomeScreen(
                                 .clip(CircleShape)
                                 .background(if (cloudUser.isSignedIn) Color(0xFF10B981) else Color(0xFFF59E0B))
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
                         Text(
                             text = if (cloudUser.isSignedIn) {
                                 "${str.cloudSyncOn} • ${cloudUser.email ?: ""}"
@@ -144,7 +149,7 @@ fun HomeScreen(
                                 str.cloudLoginPrompt
                             },
                             color = if (cloudUser.isSignedIn) Color(0xFF10B981) else palette.textSecondary,
-                            fontSize = 11.sp,
+                            fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -152,12 +157,37 @@ fun HomeScreen(
                     }
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Surface(
                         modifier = Modifier
-                            .size(39.dp)
+                            .size(36.dp)
+                            .clickable {
+                                if (showSearchBox) {
+                                    onSearchChange("")
+                                    showSearchBox = false
+                                } else {
+                                    showSearchBox = true
+                                }
+                            },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (showSearchBox || searchQuery.isNotBlank()) palette.accent.copy(alpha = 0.16f) else palette.surface,
+                        border = BorderStroke(1.dp, if (showSearchBox) palette.accent else palette.surfaceBorder)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (showSearchBox) Icons.Rounded.Close else Icons.Rounded.Search,
+                                contentDescription = "వెతకండి",
+                                tint = if (showSearchBox) palette.accent else palette.textPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+
+                    Surface(
+                        modifier = Modifier
+                            .size(36.dp)
                             .clickable(onClick = onOpenCloudLogin),
-                        shape = RoundedCornerShape(13.dp),
+                        shape = RoundedCornerShape(12.dp),
                         color = if (cloudUser.isSignedIn) Color(0x1F10B981) else palette.surface,
                         border = BorderStroke(
                             1.dp,
@@ -169,16 +199,16 @@ fun HomeScreen(
                                 imageVector = if (cloudUser.isSignedIn) Icons.Rounded.CloudDone else Icons.Rounded.CloudOff,
                                 contentDescription = "Cloud",
                                 tint = if (cloudUser.isSignedIn) Color(0xFF10B981) else palette.textSecondary,
-                                modifier = Modifier.size(19.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
 
                     Surface(
                         modifier = Modifier
-                            .size(39.dp)
+                            .size(36.dp)
                             .clickable(onClick = onCycleTheme),
-                        shape = RoundedCornerShape(13.dp),
+                        shape = RoundedCornerShape(12.dp),
                         color = palette.surface,
                         border = BorderStroke(1.dp, palette.surfaceBorder)
                     ) {
@@ -187,16 +217,16 @@ fun HomeScreen(
                                 imageVector = Icons.Rounded.Palette,
                                 contentDescription = "Theme",
                                 tint = palette.accent,
-                                modifier = Modifier.size(19.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
 
                     Surface(
                         modifier = Modifier
-                            .size(39.dp)
+                            .size(36.dp)
                             .clickable(onClick = onOpenSettings),
-                        shape = RoundedCornerShape(13.dp),
+                        shape = RoundedCornerShape(12.dp),
                         color = palette.surface,
                         border = BorderStroke(1.dp, palette.surfaceBorder)
                     ) {
@@ -205,70 +235,45 @@ fun HomeScreen(
                                 imageVector = Icons.Rounded.Settings,
                                 contentDescription = "Settings",
                                 tint = palette.textPrimary,
-                                modifier = Modifier.size(19.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
                 }
             }
 
-            // Search Bar
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp)
-                    .clip(RoundedCornerShape(15.dp))
-                    .background(palette.surface)
-                    .border(1.dp, palette.surfaceBorder, RoundedCornerShape(15.dp))
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
+            // Expandable Search Bar (hidden by default; opens only when search icon tapped!)
+            AnimatedVisibility(
+                visible = showSearchBox,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = null,
-                    tint = palette.textSecondary,
-                    modifier = Modifier.size(18.dp)
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = onSearchChange,
+                    placeholder = { Text("వెతకండి...", fontSize = 13.sp) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Clear",
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .clickable { onSearchChange("") }
+                            )
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
                 )
-                Spacer(modifier = Modifier.width(8.dp))
-                Box(modifier = Modifier.weight(1f)) {
-                    if (searchQuery.isEmpty()) {
-                        Text(
-                            text = str.searchHint,
-                            color = palette.textSecondary,
-                            fontSize = 13.sp
-                        )
-                    }
-                    BasicTextField(
-                        value = searchQuery,
-                        onValueChange = onSearchChange,
-                        singleLine = true,
-                        textStyle = TextStyle(
-                            color = palette.textPrimary,
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.Medium
-                        ),
-                        cursorBrush = SolidColor(palette.accent),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                if (searchQuery.isNotEmpty()) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = null,
-                        tint = palette.textSecondary,
-                        modifier = Modifier
-                            .size(18.dp)
-                            .clickable { onSearchChange("") }
-                    )
-                }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Category Chips
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 18.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
                 items(categories) { cat ->
                     val isSelected = cat == effectiveCat
@@ -282,19 +287,19 @@ fun HomeScreen(
                                 shape = RoundedCornerShape(999.dp)
                             )
                             .clickable { onCategorySelect(cat) }
-                            .padding(horizontal = 13.dp, vertical = 6.dp)
+                            .padding(horizontal = 12.dp, vertical = 5.dp)
                     ) {
                         Text(
                             text = cat,
                             color = if (isSelected) palette.chipActiveText else palette.chipInactiveText,
-                            fontSize = 12.sp,
+                            fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             if (filteredNotes.isEmpty()) {
                 Box(
@@ -304,18 +309,18 @@ fun HomeScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(text = "🎙️", fontSize = 42.sp)
+                        Text(text = "📝", fontSize = 40.sp)
                         Spacer(modifier = Modifier.height(8.dp))
-                        Text(text = str.noNotesTitle, color = palette.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                        Text(text = str.noNotesSubtitle, color = palette.textSecondary, fontSize = 12.5.sp, modifier = Modifier.padding(top = 4.dp))
+                        Text(text = str.noNotesTitle, color = palette.textPrimary, fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
+                        Text(text = "కింద ఉన్న ✏️ నొక్కి కొత్త నోట్ రాయండి", color = palette.textSecondary, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
                     }
                 }
             } else {
                 LazyVerticalStaggeredGrid(
                     columns = StaggeredGridCells.Fixed(2),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 92.dp),
-                    horizontalArrangement = Arrangement.spacedBy(11.dp),
-                    verticalItemSpacing = 11.dp,
+                    contentPadding = PaddingValues(start = 15.dp, end = 15.dp, top = 2.dp, bottom = 78.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalItemSpacing = 10.dp,
                     modifier = Modifier.weight(1f)
                 ) {
                     items(filteredNotes, key = { it.id }) { note ->
@@ -330,78 +335,29 @@ fun HomeScreen(
             }
         }
 
-        // Dual Floating Action Dock: Voice Mic Pill + Pen (Manual Note) Icon right beside it!
-        Row(
+        // Small, Clean, Simple Floating Action Icon Button (No giant voice bar!)
+        Box(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 16.dp, bottom = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .shadow(
-                        elevation = 14.dp,
-                        shape = RoundedCornerShape(999.dp),
-                        ambientColor = palette.micGradient.first(),
-                        spotColor = palette.micGradient.last()
-                    )
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(Brush.linearGradient(palette.micGradient))
-                    .clickable(onClick = onStartVoice)
-                    .padding(start = 8.dp, end = 18.dp, top = 7.dp, bottom = 7.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.22f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Mic,
-                            contentDescription = "Voice Note",
-                            tint = Color.White,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(9.dp))
-                    Column {
-                        Text(
-                            text = str.speakToNote,
-                            color = Color.White,
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                        Text(
-                            text = if (hasGeminiKey) str.aiSubtitleGemini else str.aiSubtitleLocal,
-                            color = Color.White.copy(alpha = 0.86f),
-                            fontSize = 9.8.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-            }
-
-            // Pen Icon Button (Manual Typing Note Screen)
-            Box(
-                modifier = Modifier
-                    .size(54.dp)
-                    .shadow(elevation = 12.dp, shape = CircleShape)
-                    .clip(CircleShape)
-                    .background(Color(0xFF0F172A))
-                    .border(2.dp, palette.accent, CircleShape)
-                    .clickable(onClick = onStartManualNote),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Edit,
-                    contentDescription = "మాన్యువల్ నోట్ రాయండి",
-                    tint = Color.White,
-                    modifier = Modifier.size(24.dp)
+                .padding(end = 16.dp, bottom = 14.dp)
+                .size(52.dp)
+                .shadow(
+                    elevation = 10.dp,
+                    shape = CircleShape,
+                    ambientColor = palette.micGradient.first(),
+                    spotColor = palette.micGradient.last()
                 )
-            }
+                .clip(CircleShape)
+                .background(Brush.linearGradient(palette.micGradient))
+                .clickable(onClick = onStartNewNote),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Edit,
+                contentDescription = "కొత్త నోట్",
+                tint = Color.White,
+                modifier = Modifier.size(23.dp)
+            )
         }
     }
 }
@@ -414,7 +370,7 @@ private fun NoteGridCard(
     onClick: () -> Unit
 ) {
     val style = cardStyleFor(themeMode, note.cardColor)
-    val shape = RoundedCornerShape(20.dp)
+    val shape = RoundedCornerShape(18.dp)
 
     Column(
         modifier = Modifier
@@ -432,25 +388,25 @@ private fun NoteGridCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(5.dp)
+                    .height(4.dp)
                     .background(style.topAccentColor)
             )
         }
 
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column(modifier = Modifier.padding(11.dp)) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(7.dp))
                     .background(style.pillBg)
-                    .padding(horizontal = 7.dp, vertical = 3.dp),
+                    .padding(horizontal = 6.dp, vertical = 2.5.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = "📅 ${formatDateAndTimeShort(note.updatedAtMillis)}",
                     color = style.pillText,
-                    fontSize = 9.5.sp,
+                    fontSize = 9.3.sp,
                     fontWeight = FontWeight.ExtraBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -461,7 +417,7 @@ private fun NoteGridCard(
                         imageVector = Icons.Rounded.AutoAwesome,
                         contentDescription = "Gemini AI",
                         tint = style.pillText,
-                        modifier = Modifier.size(11.dp)
+                        modifier = Modifier.size(10.dp)
                     )
                 }
             }
@@ -471,22 +427,22 @@ private fun NoteGridCard(
             Text(
                 text = "${note.categoryEmoji} ${note.title}",
                 color = style.titleColor,
-                fontSize = 14.sp,
+                fontSize = 13.8.sp,
                 fontWeight = FontWeight.ExtraBold,
-                lineHeight = 18.5.sp,
+                lineHeight = 18.sp,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
 
-            Spacer(modifier = Modifier.height(5.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
             if (note.points.isNotEmpty()) {
                 note.points.take(3).forEach { pt ->
                     Text(
                         text = "• ${pt.text}",
                         color = style.bodyColor,
-                        fontSize = 11.5.sp,
-                        lineHeight = 15.5.sp,
+                        fontSize = 11.2.sp,
+                        lineHeight = 15.sp,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(bottom = 2.dp)
@@ -496,42 +452,42 @@ private fun NoteGridCard(
                 Text(
                     text = note.briefDescription,
                     color = style.bodyColor,
-                    fontSize = 11.5.sp,
-                    lineHeight = 15.5.sp,
+                    fontSize = 11.2.sp,
+                    lineHeight = 15.sp,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis
                 )
             }
 
             if (note.hasActiveReminder && note.reminderAtMillis != null) {
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(5.dp))
                 Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xFFEF4444).copy(alpha = 0.16f))
-                        .padding(horizontal = 7.dp, vertical = 3.dp),
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(Color(0xFFEF4444).copy(alpha = 0.14f))
+                        .padding(horizontal = 6.dp, vertical = 2.5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.NotificationsActive,
                         contentDescription = null,
                         tint = if (themeMode == SwechhaThemeMode.DARK_NEON) Color(0xFFFCA5A5) else Color(0xFFB91C1C),
-                        modifier = Modifier.size(11.dp)
+                        modifier = Modifier.size(10.dp)
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(3.dp))
                     val rep = note.repeatBadgeTe()
                     val remTxt = if (rep.isNotBlank()) "🔁 $rep" else "⏰ ${formatDateAndTimeShort(note.reminderAtMillis)}"
                     Text(
                         text = remTxt,
                         color = if (themeMode == SwechhaThemeMode.DARK_NEON) Color(0xFFFCA5A5) else Color(0xFFB91C1C),
-                        fontSize = 9.8.sp,
+                        fontSize = 9.5.sp,
                         fontWeight = FontWeight.ExtraBold,
                         maxLines = 1
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(7.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -540,9 +496,9 @@ private fun NoteGridCard(
             ) {
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(7.dp))
                         .background(style.pillBg)
-                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                        .padding(horizontal = 6.dp, vertical = 2.5.dp)
                 ) {
                     Text(
                         text = if (note.hasCalculations) {
@@ -551,7 +507,7 @@ private fun NoteGridCard(
                             "${note.points.size} $pointsSuffix"
                         },
                         color = style.pillText,
-                        fontSize = 10.sp,
+                        fontSize = 9.8.sp,
                         fontWeight = FontWeight.ExtraBold
                     )
                 }
@@ -559,15 +515,15 @@ private fun NoteGridCard(
                 if (note.updatedByDevice.isNotBlank()) {
                     Box(
                         modifier = Modifier
-                            .padding(start = 5.dp)
+                            .padding(start = 4.dp)
                             .clip(RoundedCornerShape(999.dp))
                             .background(Color(0xFFBE185D))
-                            .padding(horizontal = 7.dp, vertical = 2.5.dp)
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
                         Text(
                             text = "👤 ${note.updatedByDevice}",
                             color = Color.White,
-                            fontSize = 9.5.sp,
+                            fontSize = 9.2.sp,
                             fontWeight = FontWeight.ExtraBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis

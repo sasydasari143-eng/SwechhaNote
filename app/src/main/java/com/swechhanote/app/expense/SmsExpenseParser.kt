@@ -26,7 +26,7 @@ object SmsExpenseParser {
 
     fun scanRecentBankSms(
         context: Context,
-        daysBack: Int = 30,
+        daysBack: Int = 90,
         userName: String,
         deviceId: String
     ): List<ExpenseTransaction> {
@@ -47,7 +47,7 @@ object SmsExpenseParser {
                 val idxBody = c.getColumnIndex("body")
                 val idxDate = c.getColumnIndex("date")
                 var count = 0
-                while (c.moveToNext() && count < 450) {
+                while (c.moveToNext() && count < 900) {
                     count++
                     val sender = if (idxAddr >= 0) c.getString(idxAddr).orEmpty() else ""
                     val body = if (idxBody >= 0) c.getString(idxBody).orEmpty() else ""
@@ -107,7 +107,7 @@ object SmsExpenseParser {
             "withdrawn", "purchase of", "txn of rs", "deducted", "transferred to", "dr."
         )
         val isCredit = lower.containsAny(
-            "credited", "received rs", "received inr", "deposited", "refund of", "cr."
+            "credited", "received rs", "received inr", "received ₹", "money received", "received from", "sent you", "deposited", "refund of", "credit alert", "cr."
         )
 
         if (!isDebit && !isCredit) return null
@@ -120,7 +120,7 @@ object SmsExpenseParser {
         val amount = amtMatch.groupValues[1].replace(",", "").toDoubleOrNull() ?: return null
         if (amount <= 0.0 || amount > 50_000_000.0) return null
 
-        val finalIsDebit = if (!isDebit && isCredit) false else true
+        val finalIsDebit = when { isCredit && !isDebit -> false; lower.contains("credited to") || lower.contains("received from") || lower.contains("money received") -> false; else -> true }
         val paymentMode = when {
             lower.contains("phonepe") -> "PhonePe"
             lower.contains("gpay") || lower.contains("google pay") -> "GPay"

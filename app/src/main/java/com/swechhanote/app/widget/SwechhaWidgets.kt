@@ -1,4 +1,4 @@
-﻿package com.swechhanote.app.widget
+package com.swechhanote.app.widget
 
 import android.content.Context
 import android.content.Intent
@@ -113,13 +113,13 @@ private fun QuickMicWidgetContent(context: Context, isDark: Boolean) {
             contentAlignment = Alignment.Center
         ) {
             Text(
-                text = "🎙️",
+                text = "✍️",
                 style = TextStyle(fontSize = 24.sp)
             )
         }
         Spacer(modifier = GlanceModifier.height(8.dp))
         Text(
-            text = "నొక్కి మాట్లాడండి",
+            text = "కొత్త నోట్ రాయండి",
             style = TextStyle(
                 color = ColorProvider(subColor),
                 fontSize = 12.sp,
@@ -250,7 +250,7 @@ private fun SmartNoteWidgetContent(
                     .clickable(actionStartActivity(voiceLaunchIntent(context))),
                 contentAlignment = Alignment.Center
             ) {
-                Text(text = "🎙️", style = TextStyle(fontSize = 15.sp))
+                Text(text = "✍️", style = TextStyle(fontSize = 15.sp))
             }
         }
 
@@ -259,7 +259,7 @@ private fun SmartNoteWidgetContent(
         val points = latest?.points.orEmpty().take(2)
         if (points.isEmpty()) {
             Text(
-                text = "కొత్త వాయిస్ నోట్ రికార్డ్ చేయడానికి మైక్ నొక్కండి",
+                text = "కొత్త నోట్ రాయడానికి ✍️ నొక్కండి",
                 style = TextStyle(color = ColorProvider(ptText1), fontSize = 12.sp)
             )
         } else {

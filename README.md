@@ -1,4 +1,4 @@
-# ✨ స్వేచ్ఛ నోట్ (Swechha Note) v2.1.0
+# ✨ స్వేచ్ఛ నోట్ (Swechha Note) v2.6.1
 
 **3-in-1 Native Android Super App** (Kotlin + Jetpack Compose + Material 3 + Jetpack Glance Widgets + Firebase Cloud Sync + Google Gemini AI)
 

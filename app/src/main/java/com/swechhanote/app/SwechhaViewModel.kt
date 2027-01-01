@@ -108,12 +108,14 @@ class SwechhaViewModel(application: Application) : AndroidViewModel(application)
 
     // ================= 3-TAB CLOUD SYNC =================
     private fun beginCloudSyncSession() {
+        val uid = cloudSync.userState.value.uid ?: return
         CloudSyncWorker.schedule(appContext)
         cloudSync.startRealtimeSyncAllTabs(
             onNotesUpdated = { cloudNotes, foreignUpdates ->
                 viewModelScope.launch {
                     val localBefore = notes.value
-                    if (cloudNotes.isEmpty() && localBefore.isNotEmpty()) {
+                    if (cloudNotes.isEmpty() && localBefore.isNotEmpty() && !cloudSync.hasCompletedInitialSeed(uid, "notes")) {
+                        cloudSync.markInitialSeedCompleted(uid, "notes")
                         localBefore.forEach { n ->
                             cloudSync.uploadNote(
                                 n.copy(
@@ -123,6 +125,7 @@ class SwechhaViewModel(application: Application) : AndroidViewModel(application)
                             )
                         }
                     } else {
+                        cloudSync.markInitialSeedCompleted(uid, "notes")
                         repository.replaceAllFromCloud(cloudNotes)
                         ReminderScheduler.syncAllReminders(appContext, cloudNotes)
                         if (settings.value.notificationsEnabled && foreignUpdates.isNotEmpty()) {
@@ -136,9 +139,11 @@ class SwechhaViewModel(application: Application) : AndroidViewModel(application)
             },
             onChittisUpdated = { cloudChittis ->
                 viewModelScope.launch {
-                    if (cloudChittis.isEmpty() && _chittis.value.isNotEmpty()) {
+                    if (cloudChittis.isEmpty() && _chittis.value.isNotEmpty() && !cloudSync.hasCompletedInitialSeed(uid, "chittis")) {
+                        cloudSync.markInitialSeedCompleted(uid, "chittis")
                         _chittis.value.forEach { cloudSync.uploadChitti(it) }
                     } else {
+                        cloudSync.markInitialSeedCompleted(uid, "chittis")
                         chittiRepo.saveAll(cloudChittis)
                         _chittis.value = cloudChittis
                         ChittiReminderScheduler.rescheduleAll(appContext)
@@ -147,9 +152,11 @@ class SwechhaViewModel(application: Application) : AndroidViewModel(application)
             },
             onEmisUpdated = { cloudEmis ->
                 viewModelScope.launch {
-                    if (cloudEmis.isEmpty() && _emis.value.isNotEmpty()) {
+                    if (cloudEmis.isEmpty() && _emis.value.isNotEmpty() && !cloudSync.hasCompletedInitialSeed(uid, "emis")) {
+                        cloudSync.markInitialSeedCompleted(uid, "emis")
                         _emis.value.forEach { cloudSync.uploadEmi(it) }
                     } else {
+                        cloudSync.markInitialSeedCompleted(uid, "emis")
                         emiRepo.saveAll(cloudEmis)
                         _emis.value = cloudEmis
                         ChittiReminderScheduler.rescheduleAll(appContext)
@@ -158,9 +165,11 @@ class SwechhaViewModel(application: Application) : AndroidViewModel(application)
             },
             onExpensesUpdated = { cloudExpenses ->
                 viewModelScope.launch {
-                    if (cloudExpenses.isEmpty() && expenses.value.isNotEmpty()) {
+                    if (cloudExpenses.isEmpty() && expenses.value.isNotEmpty() && !cloudSync.hasCompletedInitialSeed(uid, "expenses")) {
+                        cloudSync.markInitialSeedCompleted(uid, "expenses")
                         expenses.value.forEach { cloudSync.uploadExpense(it) }
                     } else {
+                        cloudSync.markInitialSeedCompleted(uid, "expenses")
                         expenseRepo.replaceAllFromCloud(cloudExpenses)
                     }
                 }
@@ -192,6 +201,12 @@ class SwechhaViewModel(application: Application) : AndroidViewModel(application)
                 onSuccess = { msg ->
                     haptics.success()
                     _toastMessage.value = msg
+                    cloudSync.userState.value.uid?.let { newUid ->
+                        cloudSync.markInitialSeedCompleted(newUid, "notes")
+                        cloudSync.markInitialSeedCompleted(newUid, "chittis")
+                        cloudSync.markInitialSeedCompleted(newUid, "emis")
+                        cloudSync.markInitialSeedCompleted(newUid, "expenses")
+                    }
                     notes.value.forEach { cloudSync.uploadNote(it.copy(updatedByDevice = currentUserName(), updatedByDeviceId = cloudSync.deviceId)) }
                     _chittis.value.forEach { cloudSync.uploadChitti(it) }
                     _emis.value.forEach { cloudSync.uploadEmi(it) }
@@ -438,6 +453,15 @@ class SwechhaViewModel(application: Application) : AndroidViewModel(application)
     fun downloadAndInstallUpdate(info: AppUpdateInfo) {
         if (info.apkDownloadUrl.isBlank()) {
             _toastMessage.value = "GitHub Release లో APK దొరకలేదు"
+            return
+        }
+        if (!AutoUpdateManager.canInstallApks(appContext)) {
+            _toastMessage.value = "⚙️ అప్‌డేట్ ఇన్‌స్టాల్ కోసం 'Install unknown apps' అనుమతిని ఆన్ చేయండి"
+            try {
+                AutoUpdateManager.openInstallPermissionSettings(appContext)
+            } catch (e: Exception) {
+                _toastMessage.value = "ఇన్‌స్టాల్ అనుమతి సెట్టింగ్స్ ఓపెన్ కాలేదు: ${e.message}"
+            }
             return
         }
         haptics.lightTap()

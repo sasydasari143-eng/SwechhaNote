@@ -2,6 +2,9 @@ package com.swechhanote.app.update
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.swechhanote.app.BuildConfig
 import com.swechhanote.app.model.AppUpdateInfo
@@ -87,16 +90,22 @@ object AutoUpdateManager {
         downloadUrl: String,
         onProgress: (Float) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
+        var conn: HttpURLConnection? = null
         try {
             val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
             val outFile = File(updatesDir, "swechha-note-update.apk")
             if (outFile.exists()) outFile.delete()
 
-            val conn = (URL(downloadUrl).openConnection() as HttpURLConnection).apply {
+            conn = (URL(downloadUrl).openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = true
                 connectTimeout = 15_000
                 readTimeout = 60_000
                 setRequestProperty("User-Agent", "SwechhaNote-Android/${BuildConfig.VERSION_NAME}")
+            }
+
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                return@withContext Result.failure(RuntimeException("APK డౌన్‌లోడ్ HTTP $code"))
             }
 
             val totalBytes = conn.contentLengthLong
@@ -116,11 +125,35 @@ object AutoUpdateManager {
                     }
                 }
             }
-            conn.disconnect()
+            if (!outFile.exists() || outFile.length() == 0L) {
+                return@withContext Result.failure(RuntimeException("డౌన్‌లోడ్ అయిన APK ఫైల్ ఖాళీగా ఉంది"))
+            }
             onProgress(1f)
             Result.success(outFile)
         } catch (e: Exception) {
             Result.failure(e)
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    fun canInstallApks(context: Context): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            context.packageManager.canRequestPackageInstalls()
+        } else {
+            true
+        }
+    }
+
+    fun openInstallPermissionSettings(context: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${context.packageName}")
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
         }
     }
 

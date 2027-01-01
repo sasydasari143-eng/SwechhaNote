@@ -215,10 +215,15 @@ class SmsExpenseReceiver : BroadcastReceiver() {
         ) ?: return
 
         val expRepo = ExpenseRepository(context)
+        val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
-            expRepo.addOrUpdate(parsed)
-            if (cloud.userState.value.isSignedIn) {
-                cloud.uploadExpense(parsed)
+            try {
+                expRepo.addOrUpdate(parsed)
+                if (cloud.userState.value.isSignedIn) {
+                    cloud.uploadExpense(parsed)
+                }
+            } finally {
+                pendingResult.finish()
             }
         }
     }

@@ -1,6 +1,7 @@
 package com.swechhanote.app.expense
 
 import android.content.Context
+import com.swechhanote.app.widget.WidgetUpdater
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -12,7 +13,8 @@ import java.io.File
 
 class ExpenseRepository(context: Context) {
 
-    private val file = File(context.filesDir, "swechha_expenses_db.json")
+    private val appContext = context.applicationContext
+    private val file = File(appContext.filesDir, "swechha_expenses_db.json")
     private val json = Json {
         ignoreUnknownKeys = true
         prettyPrint = true
@@ -53,6 +55,7 @@ class ExpenseRepository(context: Context) {
             .sortedByDescending { it.timestampMillis }
         _expenses.value = merged
         withContext(Dispatchers.IO) { saveSync(merged) }
+        WidgetUpdater.updateAll(appContext)
     }
 
     suspend fun mergeBatch(items: List<ExpenseTransaction>): List<ExpenseTransaction> {
@@ -67,6 +70,7 @@ class ExpenseRepository(context: Context) {
         val sorted = byId.values.sortedByDescending { it.timestampMillis }
         _expenses.value = sorted
         withContext(Dispatchers.IO) { saveSync(sorted) }
+        WidgetUpdater.updateAll(appContext)
         return newlyAdded
     }
 
@@ -74,11 +78,13 @@ class ExpenseRepository(context: Context) {
         val updated = _expenses.value.filterNot { it.id == id }
         _expenses.value = updated
         withContext(Dispatchers.IO) { saveSync(updated) }
+        WidgetUpdater.updateAll(appContext)
     }
 
     suspend fun replaceAllFromCloud(items: List<ExpenseTransaction>) {
         val sorted = items.sortedByDescending { it.timestampMillis }
         _expenses.value = sorted
         withContext(Dispatchers.IO) { saveSync(sorted) }
+        WidgetUpdater.updateAll(appContext)
     }
 }

@@ -89,6 +89,13 @@ class CloudSyncManager(private val context: Context) {
         )
     }
 
+    fun hasCompletedInitialSeed(uid: String, collection: String): Boolean =
+        prefs.getBoolean("seeded_${uid}_$collection", false)
+
+    fun markInitialSeedCompleted(uid: String, collection: String) {
+        prefs.edit().putBoolean("seeded_${uid}_$collection", true).apply()
+    }
+
     suspend fun signInWithEmail(email: String, password: String): Result<String> {
         val firebaseAuth = auth ?: return Result.failure(IllegalStateException("Firebase కనెక్ట్ కాలేదు"))
         return try {

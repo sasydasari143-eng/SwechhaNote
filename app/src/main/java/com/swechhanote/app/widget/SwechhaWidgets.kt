@@ -34,7 +34,9 @@ import androidx.glance.unit.ColorProvider
 import com.swechhanote.app.MainActivity
 import com.swechhanote.app.ai.GeminiNoteAnalyzer
 import com.swechhanote.app.data.SwechhaRepository
+import com.swechhanote.app.expense.ExpenseRepository
 import com.swechhanote.app.model.SwechhaThemeMode
+import java.util.Calendar
 
 object WidgetUpdater {
     suspend fun updateAll(context: Context) {
@@ -138,13 +140,19 @@ class QuickMicWidgetReceiver : GlanceAppWidgetReceiver() {
 // =========================================================
 class ExpenseSummaryWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val repo = SwechhaRepository(context)
-        val notes = repo.loadNotesSync()
-        val calcNotes = notes.filter { it.hasCalculations }
-        val total = calcNotes.sumOf { it.totalAmount }
-        val itemCount = calcNotes.sumOf { it.calculations.size }
+        val startOfToday = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val endOfToday = startOfToday + 24L * 3600_000L
+        val todayDebits = ExpenseRepository(context).loadSync()
+            .filter { it.isDebit && it.timestampMillis in startOfToday until endOfToday }
+        val total = todayDebits.sumOf { it.amount }
+        val txCount = todayDebits.size
         provideContent {
-            ExpenseSummaryContent(context, total, itemCount)
+            ExpenseSummaryContent(context, total, txCount)
         }
     }
 }
@@ -161,7 +169,7 @@ private fun ExpenseSummaryContent(context: Context, total: Double, itemCount: In
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            text = "🧮 మొత్తం లెక్కలు",
+            text = "💳 ఈరోజు ఖర్చు",
             style = TextStyle(
                 color = ColorProvider(Color(0xFF422006)),
                 fontSize = 12.sp,
@@ -179,7 +187,7 @@ private fun ExpenseSummaryContent(context: Context, total: Double, itemCount: In
         )
         Spacer(modifier = GlanceModifier.height(6.dp))
         Text(
-            text = "$itemCount ఐటమ్స్ సేవ్ అయ్యాయి",
+            text = "$itemCount చెల్లింపులు ఈరోజు",
             style = TextStyle(
                 color = ColorProvider(Color(0xFF713F12)),
                 fontSize = 11.sp,

@@ -328,8 +328,13 @@ class StopRepeatAlarmReceiver : BroadcastReceiver() {
         ReminderScheduler.cancelReminder(context, noteId)
         val repo = SwechhaRepository(context)
         val target = repo.loadNotesSync().firstOrNull { it.id == noteId } ?: return
+        val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
-            repo.updateNote(target.copy(reminderAtMillis = null, reminderRepeatMinutes = 0))
+            try {
+                repo.updateNote(target.copy(reminderAtMillis = null, reminderRepeatMinutes = 0))
+            } finally {
+                pendingResult.finish()
+            }
         }
     }
 }

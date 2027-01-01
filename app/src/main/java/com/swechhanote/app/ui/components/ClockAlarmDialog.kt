@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -326,9 +328,15 @@ fun AppUpdatePopupDialog(
 ) {
     val palette = LocalSwechhaPalette.current
     val str = LocalAppStrings.current
+    val screenHeightDp = LocalConfiguration.current.screenHeightDp
+    val maxDialogHeight = (screenHeightDp * 0.85f).dp
+    val notesScrollState = rememberScrollState()
 
     Dialog(onDismissRequest = { if (downloadProgress == null) onDismiss() }) {
         Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = maxDialogHeight),
             shape = RoundedCornerShape(26.dp),
             color = palette.surface,
             border = BorderStroke(1.dp, palette.surfaceBorder)
@@ -362,12 +370,38 @@ fun AppUpdatePopupDialog(
                     }
                 }
 
-                Text(
-                    text = updateInfo.releaseNotes,
-                    color = palette.textPrimary,
-                    fontSize = 13.sp,
-                    lineHeight = 20.sp
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(palette.background)
+                        .border(1.dp, palette.surfaceBorder, RoundedCornerShape(14.dp))
+                ) {
+                    Text(
+                        text = updateInfo.releaseNotes,
+                        color = palette.textPrimary,
+                        fontSize = 13.sp,
+                        lineHeight = 20.sp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(notesScrollState)
+                            .padding(12.dp)
+                    )
+                    if (notesScrollState.canScrollForward) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .height(28.dp)
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color.Transparent, palette.background)
+                                    )
+                                )
+                        )
+                    }
+                }
 
                 if (downloadProgress != null) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -389,7 +423,7 @@ fun AppUpdatePopupDialog(
                     enabled = downloadProgress == null,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(50.dp),
+                        .heightIn(min = 50.dp),
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = palette.accent)
                 ) {

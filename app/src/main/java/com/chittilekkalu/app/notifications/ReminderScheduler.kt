@@ -130,19 +130,22 @@ object ReminderScheduler {
         body: String
     ) {
         val now = Calendar.getInstance()
-        val cal = Calendar.getInstance().apply {
-            set(Calendar.DAY_OF_MONTH, dueDay.coerceIn(1, 28))
-            set(Calendar.HOUR_OF_DAY, 9)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-            add(Calendar.DAY_OF_MONTH, -daysBefore)
-            if (!after(now)) {
-                add(Calendar.MONTH, 1)
-                set(Calendar.DAY_OF_MONTH, dueDay.coerceIn(1, 28))
+        var monthOffset = 0
+        var cal: Calendar
+        do {
+            cal = Calendar.getInstance().apply {
+                set(Calendar.DAY_OF_MONTH, 1)
+                set(Calendar.HOUR_OF_DAY, 9)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+                add(Calendar.MONTH, monthOffset)
+                val maxDay = getActualMaximum(Calendar.DAY_OF_MONTH)
+                set(Calendar.DAY_OF_MONTH, dueDay.coerceIn(1, maxDay))
                 add(Calendar.DAY_OF_MONTH, -daysBefore)
             }
-        }
+            monthOffset++
+        } while (!cal.after(now))
 
         val intent = Intent(context, ReminderReceiver::class.java).apply {
             putExtra(EXTRA_TITLE, title)
@@ -190,7 +193,7 @@ object ReminderScheduler {
         )
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
@@ -219,7 +222,9 @@ class ReminderReceiver : BroadcastReceiver() {
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED ||
+            intent.action == Intent.ACTION_MY_PACKAGE_REPLACED
+        ) {
             ReminderScheduler.rescheduleAll(context)
         }
     }
